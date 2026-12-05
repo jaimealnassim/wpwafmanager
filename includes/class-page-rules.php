@@ -562,7 +562,7 @@ final class WPWAF_Page_Rules extends WPWAF_Module {
 		static::guard();
 		$zone_id = static::post_id( 'zone_id' );
 		$pr_id   = static::post_id( 'rule_id' );
-		$keep_qs = ! isset( $_POST['preserve_query_string'] ) || static::post_bool( 'preserve_query_string' );
+		$keep_qs = static::input( 'preserve_query_string' ) === null || static::post_bool( 'preserve_query_string' );
 
 		$list = static::api()->call( 'GET', "zones/{$zone_id}/pagerules" );
 		if ( ! $list['success'] ) {

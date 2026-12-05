@@ -205,7 +205,7 @@ final class WPWAF_Abilities {
 			'get-overview'           => [
 				'readonly'    => true,
 				'label'       => 'Get WP WAF Manager overview',
-				'description' => 'Start here. Returns the plugin version, the date of the bundled WAF rule data, the connected Cloudflare accounts (labels and IDs only, never credentials), the active account, the active Rule Profile, which of the five WAF rules are turned on, when zone analytics were last synced, and which abilities are available.',
+				'description' => 'Start here. Returns the plugin version, the date of the bundled WAF rule data, the connected Cloudflare accounts (labels and IDs only, never credentials), the active account, the active Rule Profile and every Rule Profile, which of the five WAF rules are turned on, when zone analytics were last synced, and which abilities are available.',
 				'callback'    => 'get_overview',
 				'output'      => [
 					'plugin_version' => [ 'type' => 'string' ],
@@ -213,6 +213,7 @@ final class WPWAF_Abilities {
 					'accounts'       => $objects,
 					'active_account' => [ 'type' => 'string' ],
 					'rule_profile'   => [ 'type' => 'object' ],
+					'rule_profiles'  => [ 'type' => 'array', 'items' => [ 'type' => 'object' ], 'description' => 'Every Rule Profile: id and name.' ],
 					'rules_enabled'  => [ 'type' => 'object', 'description' => 'rule1 to rule5: true when the rule is turned on.' ],
 					'rule_names'     => [ 'type' => 'object' ],
 					'zone_analytics' => [ 'type' => 'object' ],
@@ -270,6 +271,40 @@ final class WPWAF_Abilities {
 					'ruleset_id'   => [ 'type' => [ 'string', 'null' ] ],
 					'plugin_rules' => [ 'type' => 'integer' ],
 					'rules'        => $objects,
+				],
+			],
+			'check-waf-rules'        => [
+				'readonly'    => true,
+				'label'       => 'Check which zones have out-of-date WAF rules',
+				'description' => 'Compares the WAF rules on each zone with what each Rule Profile builds now. status is current (matches a Rule Profile, named in profile), outdated (matches no profile: deployed before the profile or the plugin\'s rules changed, or no deploy from this site is recorded), changed (edited after the last deploy from this site, or another custom rule runs before the plugin\'s rules), none (the plugin\'s rules are not on the zone) or error. rules lists the rules that differ from the profile named; profile_known is false when that is only the closest profile, because no deploy from this site is recorded. Deploy with deploy-waf-rules (with profile) to bring a zone up to date. Uses two Cloudflare requests per zone.',
+				'callback'    => 'check_waf_rules',
+				'input'       => [
+					'zones'   => [
+						'type'        => 'array',
+						'items'       => [ 'type' => 'string', 'minLength' => 1 ],
+						'minItems'    => 1,
+						'maxItems'    => 50,
+						'description' => 'Zones to check: zone IDs or domain names. Leave out to check every zone in the account, up to 50.',
+					],
+					'account' => $c['account'],
+				],
+				'output'      => [
+					'checked' => [ 'type' => 'integer' ],
+					'skipped' => [ 'type' => 'integer', 'description' => 'Zones in the account left out because only 50 are checked at a time. Pass zones to check the others.' ],
+					'counts'  => [ 'type' => 'object', 'description' => 'Number of zones per status.' ],
+					'results' => $objects,
+				],
+			],
+			'get-deploy-history'     => [
+				'readonly'    => true,
+				'label'       => 'Get the WAF rules deploy history',
+				'description' => 'Deploys, updates and undos from this site, newest first: when, who, the account, and for each zone the Rule Profile, the result, whether it was undone and whether it can still be undone (undo-waf-deploy).',
+				'callback'    => 'get_deploy_history',
+				'input'       => [
+					'limit' => [ 'type' => 'integer', 'minimum' => 1, 'maximum' => 100, 'default' => 20, 'description' => 'Most entries to return.' ],
+				],
+				'output'      => [
+					'events' => $objects,
 				],
 			],
 			'get-zone-settings'      => [
@@ -353,7 +388,7 @@ final class WPWAF_Abilities {
 			// ── Change ───────────────────────────────────────────────────────
 			'deploy-waf-rules'       => [
 				'label'       => 'Deploy WAF rules to zones',
-				'description' => 'Deploys the saved WAF rules (see get-waf-rules) to one or more zones. The plugin\'s rules are updated in place and other custom rules in the zone are kept after them, unless replace_all is true, which removes every other custom rule in the zone. Returns the result for each zone.',
+				'description' => 'Deploys the WAF rules of the active Rule Profile (see get-waf-rules), or of the Rule Profile named in profile, to one or more zones. The plugin\'s rules are updated in place and other custom rules in the zone are kept after them, unless replace_all is true, which removes every other custom rule in the zone. With dry_run, nothing changes: each zone\'s result lists the rules that would be added, removed or changed, with the conditions added and removed. To bring the zones check-waf-rules reports as outdated up to date, deploy each with the profile it names. A deploy can be undone with undo-waf-deploy. Returns the result for each zone.',
 				'callback'    => 'deploy_waf_rules',
 				'destructive' => true,
 				'idempotent'  => true,
@@ -365,15 +400,43 @@ final class WPWAF_Abilities {
 						'maxItems'    => 100,
 						'description' => 'Zones to deploy to: zone IDs or domain names.',
 					],
+					'profile'     => [ 'type' => 'string', 'minLength' => 1, 'description' => 'Rule Profile to deploy, by ID or name (get-overview lists them). Default: the active Rule Profile.' ],
+					'dry_run'     => [ 'type' => 'boolean', 'default' => false, 'description' => 'Only show what would change on each zone. Nothing is deployed.' ],
 					'replace_all' => [ 'type' => 'boolean', 'default' => false, 'description' => 'Remove every other custom rule in each zone. Leave false to keep them.' ],
 					'account'     => $c['account'],
 				],
 				'required'    => [ 'zones' ],
 				'output'      => [
+					'dry_run'       => [ 'type' => 'boolean' ],
+					'profile'       => [ 'type' => 'string', 'description' => 'The Rule Profile deployed.' ],
 					'rule_count'    => [ 'type' => 'integer' ],
 					'success_count' => [ 'type' => 'integer' ],
 					'fail_count'    => [ 'type' => 'integer' ],
+					'event'         => [ 'type' => 'string', 'description' => 'The deploy history entry.' ],
 					'results'       => $objects,
+				],
+			],
+			'undo-waf-deploy'        => [
+				'label'       => 'Undo the last WAF rules deploy on zones',
+				'description' => 'Undoes the last deploy, update or Replace all on each zone: the plugin\'s rules go back to what they were before it, and custom rules a Replace all deploy removed come back. Custom rules added in Cloudflare since are kept. A zone whose plugin rules changed after that deploy is not undone (code "changed") unless force is true. Only the last deploy from this site can be undone, once.',
+				'callback'    => 'undo_waf_deploy',
+				'destructive' => true,
+				'idempotent'  => false,
+				'input'       => [
+					'zones'   => [
+						'type'        => 'array',
+						'items'       => [ 'type' => 'string', 'minLength' => 1 ],
+						'minItems'    => 1,
+						'maxItems'    => 50,
+						'description' => 'Zones to undo: zone IDs or domain names.',
+					],
+					'force'   => [ 'type' => 'boolean', 'default' => false, 'description' => 'Undo even when the rules changed after the deploy, replacing that change too.' ],
+					'account' => $c['account'],
+				],
+				'required'    => [ 'zones' ],
+				'output'      => [
+					'undone'  => [ 'type' => 'integer' ],
+					'results' => $objects,
 				],
 			],
 			'update-waf-rule-settings' => [
@@ -648,6 +711,11 @@ final class WPWAF_Abilities {
 				'id'   => $profile,
 				'name' => (string) ( $profiles[ $profile ]['name'] ?? $profile ),
 			],
+			'rule_profiles'   => array_values( array_map(
+				static fn( $id, $p ): array => [ 'id' => (string) $id, 'name' => (string) ( $p['name'] ?? $id ) ],
+				array_keys( $profiles ),
+				$profiles
+			) ),
 			'rules_enabled'   => $enabled,
 			'rule_names'      => WPWAF_Rule_Builder::NAMES,
 			'zone_analytics'  => [
@@ -709,6 +777,44 @@ final class WPWAF_Abilities {
 			'plugin_rules' => $ours,
 			'rules'        => $rules,
 		];
+	}
+
+	/** @return array|WP_Error */
+	public static function check_waf_rules( $input = [] ) {
+		$input = (array) $input;
+		$api   = self::api( $input );
+		if ( is_wp_error( $api ) ) {
+			return $api;
+		}
+		$zones = self::zones( $api, $input );
+		if ( is_wp_error( $zones ) ) {
+			return $zones;
+		}
+		$names = [];
+		foreach ( $zones as $z ) {
+			$names[ (string) ( $z['id'] ?? '' ) ] = (string) ( $z['name'] ?? '' );
+		}
+		$ids     = [];
+		$skipped = 0;
+		if ( isset( $input['zones'] ) ) {
+			foreach ( (array) $input['zones'] as $zone ) {
+				$id = self::zone_id( $api, $input, (string) $zone );
+				if ( is_wp_error( $id ) ) {
+					return $id;
+				}
+				$ids[ $id ] = $id;
+			}
+		} else {
+			$ids     = array_slice( array_keys( $names ), 0, 50 );
+			$skipped = max( 0, count( $names ) - 50 );
+		}
+		$results = WPWAF_Rule_Check::check( $api, array_values( $ids ) );
+		$counts  = [ 'current' => 0, 'outdated' => 0, 'changed' => 0, 'none' => 0, 'error' => 0 ];
+		foreach ( $results as $i => $r ) {
+			$counts[ $r['status'] ]++;
+			$results[ $i ] = [ 'zone_id' => $r['zone_id'], 'name' => $names[ $r['zone_id'] ] ?? '' ] + $r;
+		}
+		return [ 'checked' => count( $results ), 'skipped' => $skipped, 'counts' => $counts, 'results' => $results ];
 	}
 
 	/** @return array|WP_Error */
@@ -865,15 +971,46 @@ final class WPWAF_Abilities {
 		if ( is_wp_error( $api ) ) {
 			return $api;
 		}
-		$ids = [];
-		foreach ( (array) ( $input['zones'] ?? [] ) as $zone ) {
-			$id = self::zone_id( $api, $input, (string) $zone );
-			if ( is_wp_error( $id ) ) {
-				return $id;
-			}
-			$ids[ $id ] = $id;
+		$ids = self::zone_ids( $api, $input );
+		if ( is_wp_error( $ids ) ) {
+			return $ids;
 		}
-		$result = WPWAF_Rule_Builder::deploy( $api, array_values( $ids ), WPWAF_Rule_Builder::saved_settings(), ! empty( $input['replace_all'] ) );
+
+		// The Rule Profile: the one named, or the active one.
+		$profiles = WPWAF_Profiles::all();
+		$pid      = WPWAF_Profiles::active_id();
+		if ( isset( $input['profile'] ) ) {
+			$want = strtolower( trim( (string) $input['profile'] ) );
+			$pid  = '';
+			foreach ( $profiles as $id => $p ) {
+				if ( strtolower( (string) $id ) === $want || strtolower( (string) ( $p['name'] ?? '' ) ) === $want ) {
+					$pid = (string) $id;
+					break;
+				}
+			}
+			if ( $pid === '' ) {
+				return self::error( 'unknown_profile', "No Rule Profile with ID or name '{$input['profile']}'. get-overview lists the Rule Profiles.", 404 );
+			}
+		}
+		$settings = isset( $input['profile'] ) ? (array) ( $profiles[ $pid ]['settings'] ?? [] ) : WPWAF_Rule_Builder::saved_settings();
+		$name     = (string) ( $profiles[ $pid ]['name'] ?? $pid );
+
+		if ( ! empty( $input['dry_run'] ) ) {
+			if ( ! WPWAF_Rule_Builder::build_rules( WPWAF_Rule_Builder::sanitize_settings( $settings ) ) ) {
+				return self::error( 'no_rules', 'No rules to deploy. All rules are disabled.', 400 );
+			}
+			$preview = WPWAF_Rule_Check::preview( $api, array_keys( $ids ), $settings, ! empty( $input['replace_all'] ) );
+			foreach ( $preview as $i => $r ) {
+				$preview[ $i ] = [ 'zone_id' => $r['zone_id'], 'name' => $ids[ $r['zone_id'] ] ] + $r;
+			}
+			return [ 'dry_run' => true, 'profile' => $name, 'results' => $preview ];
+		}
+
+		$result = WPWAF_Rule_Builder::deploy( $api, array_keys( $ids ), $settings, ! empty( $input['replace_all'] ), [
+			'profile' => $pid,
+			'account' => isset( $input['account'] ) ? (string) $input['account'] : WPWAF_Accounts::active_id(),
+			'names'   => $ids,
+		] );
 		if ( is_wp_error( $result ) ) {
 			$result->add_data( [ 'status' => 400 ] );
 			return $result;
@@ -882,12 +1019,63 @@ final class WPWAF_Abilities {
 		foreach ( $result['results'] as $zone_id => $r ) {
 			$results[] = [
 				'zone_id' => (string) $zone_id,
+				'name'    => $ids[ $zone_id ] ?? '',
 				'success' => ! empty( $r['success'] ),
 				'message' => (string) ( $r['message'] ?? '' ),
 			];
 		}
 		$result['results'] = $results;
+		$result['dry_run'] = false;
+		$result['profile'] = $name;
 		return $result;
+	}
+
+	/**
+	 * Zone ID => domain for $input['zones'] (IDs or domain names).
+	 *
+	 * @return array<string, string>|WP_Error
+	 */
+	private static function zone_ids( WPWAF_API $api, array $input ) {
+		$zones = self::zones( $api, $input );
+		if ( is_wp_error( $zones ) ) {
+			return $zones;
+		}
+		$names = array_column( $zones, 'name', 'id' );
+		$ids   = [];
+		foreach ( (array) ( $input['zones'] ?? [] ) as $zone ) {
+			$id = self::zone_id( $api, $input, (string) $zone );
+			if ( is_wp_error( $id ) ) {
+				return $id;
+			}
+			$ids[ $id ] = (string) ( $names[ $id ] ?? '' );
+		}
+		return $ids;
+	}
+
+	/** @return array|WP_Error */
+	public static function undo_waf_deploy( $input = [] ) {
+		$input = (array) $input;
+		$api   = self::api( $input );
+		if ( is_wp_error( $api ) ) {
+			return $api;
+		}
+		$ids = self::zone_ids( $api, $input );
+		if ( is_wp_error( $ids ) ) {
+			return $ids;
+		}
+		$res     = WPWAF_Deploy_History::undo( array_keys( $ids ), ! empty( $input['force'] ), $ids );
+		$results = [];
+		$undone  = 0;
+		foreach ( $res as $zone_id => $r ) {
+			$undone   += $r['success'] ? 1 : 0;
+			$results[] = [ 'zone_id' => (string) $zone_id, 'name' => $ids[ $zone_id ] ?? '' ] + $r;
+		}
+		return [ 'undone' => $undone, 'results' => $results ];
+	}
+
+	public static function get_deploy_history( $input = [] ): array {
+		$input = (array) $input;
+		return [ 'events' => WPWAF_Deploy_History::for_display( max( 1, min( 100, (int) ( $input['limit'] ?? 20 ) ) ) ) ];
 	}
 
 	public static function update_waf_rule_settings( $input = [] ): array {

@@ -229,7 +229,7 @@ final class WPWAF_Alerts extends WPWAF_Module {
 			$body['filters'] = $filters;
 		}
 
-		$policy_id = isset( $_POST['policy_id'] ) && $_POST['policy_id'] !== '' ? self::post_ref( 'policy_id' ) : '';
+		$policy_id = self::has_post( 'policy_id' ) ? self::post_ref( 'policy_id' ) : '';
 		$res       = $policy_id !== ''
 			? self::api()->call( 'PUT', "accounts/{$account}/alerting/v3/policies/{$policy_id}", $body )
 			: self::api()->call( 'POST', "accounts/{$account}/alerting/v3/policies", $body );
@@ -280,7 +280,8 @@ final class WPWAF_Alerts extends WPWAF_Module {
 		self::guard();
 		$account = self::post_id( 'account_id' );
 		$name    = self::post( 'name' );
-		$url     = esc_url_raw( wp_unslash( (string) ( $_POST['url'] ?? '' ) ), [ 'https', 'http' ] );
+		$raw_url = self::input( 'url' );
+		$url     = esc_url_raw( is_string( $raw_url ) ? trim( $raw_url ) : '', [ 'https', 'http' ] );
 		$secret  = self::post( 'secret' );
 		if ( $name === '' || $url === '' ) {
 			wp_send_json_error( [ 'message' => 'A webhook needs a name and a URL.' ] );
@@ -322,7 +323,7 @@ final class WPWAF_Alerts extends WPWAF_Module {
 
 		// When editing, start from the check as Cloudflare has it, so fields the
 		// form does not show (description, extra request headers) are kept.
-		$id      = isset( $_POST['healthcheck_id'] ) && $_POST['healthcheck_id'] !== '' ? self::post_ref( 'healthcheck_id' ) : '';
+		$id      = self::has_post( 'healthcheck_id' ) ? self::post_ref( 'healthcheck_id' ) : '';
 		$current = [];
 		if ( $id !== '' ) {
 			$cur = self::api()->call( 'GET', "zones/{$zone}/healthchecks/{$id}" );

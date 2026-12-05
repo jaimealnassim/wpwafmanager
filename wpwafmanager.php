@@ -3,9 +3,8 @@
  * Plugin Name:       WP WAF Manager
  * Plugin URI:        https://wpwafmanager.com
  * Description:       Manage Cloudflare from WordPress: WAF rules, DNS, bots, SSL, cache, alerts, Turnstile, Page Rules migration, IP rules and email routing across every client zone.
- * Version:           1.0.26
+ * Version:           1.0.28
  * Requires at least: 6.0
- * Tested up to:      7.1
  * Requires PHP:      8.0
  * Author:            WP WAF Manager
  * Author URI:        https://www.wpwafmanager.com
@@ -41,7 +40,7 @@ if ( defined( 'WPWAF_VERSION' ) ) {
 	return;
 }
 
-define( 'WPWAF_VERSION', '1.0.26' );
+define( 'WPWAF_VERSION', '1.0.28' );
 define( 'WPWAF_DIR',     plugin_dir_path( __FILE__ ) );
 define( 'WPWAF_URL',     plugin_dir_url( __FILE__ ) );
 
@@ -73,6 +72,9 @@ require_once WPWAF_DIR . 'includes/class-cloudflare-api.php';
 require_once WPWAF_DIR . 'includes/class-accounts.php';
 require_once WPWAF_DIR . 'includes/class-service-ips.php';
 require_once WPWAF_DIR . 'includes/class-rule-builder.php';
+require_once WPWAF_DIR . 'includes/class-rule-check.php';
+require_once WPWAF_DIR . 'includes/class-deploy-history.php';
+require_once WPWAF_DIR . 'includes/class-rule-check-daily.php';
 require_once WPWAF_DIR . 'includes/class-profiles.php';
 require_once WPWAF_DIR . 'includes/class-domain-profiles.php';
 require_once WPWAF_DIR . 'includes/class-access.php';
@@ -96,6 +98,7 @@ require_once WPWAF_DIR . 'includes/class-zone-status.php';
 require_once WPWAF_DIR . 'includes/class-admin.php';
 require_once WPWAF_DIR . 'includes/class-ajax.php';
 require_once WPWAF_DIR . 'includes/class-update-notifier.php';
+require_once WPWAF_DIR . 'includes/class-abilities.php';
 
 // ── Admin bar quick-purge & first-run notice ──────────────────────────────────
 add_action( 'admin_bar_menu', static function ( WP_Admin_Bar $bar ): void {
@@ -113,7 +116,7 @@ add_action( 'admin_bar_menu', static function ( WP_Admin_Bar $bar ): void {
 		? '#'
 		: admin_url( 'admin.php?page=wpwafmanager-zone-controls' );
 
-	$label = $zone_name ? 'Purge: ' . $zone_name : 'Purge CF Cache';
+	$label = ( $zone_id && $zone_name ) ? 'Purge: ' . $zone_name : 'Purge CF Cache';
 
 	$bar->add_node( [
 		'id'    => 'wpwaf-purge',
@@ -127,9 +130,9 @@ add_action( 'admin_bar_menu', static function ( WP_Admin_Bar $bar ): void {
 	] );
 }, 80 );
 
-// Admin-bar JS for direct AJAX purge, printed on admin pages and on the front
-// end wherever the admin bar shows.
-$wpwaf_admin_bar_purge_js = static function (): void {
+// Admin-bar script for the direct AJAX purge, loaded on admin pages and on the
+// front end wherever the admin bar shows.
+function wpwaf_enqueue_admin_bar_purge(): void {
 	if ( ! is_admin_bar_showing() ) return;
 	if ( ! WPWAF_Access::current_user_can() ) return;
 	if ( ! WPWAF_Settings::get( 'admin_bar_enabled', true ) ) return;
@@ -139,8 +142,8 @@ $wpwaf_admin_bar_purge_js = static function (): void {
 	if ( ! WPWAF_Accounts::active() ) return;
 
 	$zone_name = WPWAF_Settings::get( 'admin_bar_zone_name', '' );
-	$label     = $zone_name ? 'Purge: ' . $zone_name : 'Purge CF Cache';
-	$data = [
+	$label     = $zone_name ? 'Purge: ' . $zone_name : 'Purge CF Cache'; // only reached with a zone
+	$data      = [
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'wpwaf_nonce' ),
 		'zoneId'  => $zone_id,
@@ -149,39 +152,11 @@ $wpwaf_admin_bar_purge_js = static function (): void {
 		'done'    => WPWAF_Icons::text( 'check', 'Cache Purged' ),
 		'failed'  => WPWAF_Icons::text( 'x', 'Failed' ),
 	];
-	$json = wp_json_encode( $data );
-	?>
-	<script id="wpwaf-adminbar-purge">
-	(function(){
-		var d=<?php echo $json; ?>;
-		var btn=document.querySelector('#wp-admin-bar-wpwaf-purge a');
-		if(!btn||!d.zoneId)return;
-		btn.setAttribute('href','#');
-		btn.addEventListener('click',function(e){
-			e.preventDefault();
-			btn.innerHTML=d.busy;
-			var fd=new FormData();
-			fd.append('action','wpwaf_purge_cache');
-			fd.append('nonce',d.nonce);
-			fd.append('zone_id',d.zoneId);
-			fd.append('mode','all');
-			fetch(d.ajaxUrl,{method:'POST',body:fd})
-				.then(function(r){return r.json();})
-				.then(function(r){
-					btn.innerHTML=r.success?d.done:d.failed;
-					setTimeout(function(){btn.innerHTML=d.label;},3000);
-				})
-				.catch(function(){
-					btn.innerHTML=d.failed;
-					setTimeout(function(){btn.innerHTML=d.label;},3000);
-				});
-		});
-	})();
-	</script>
-	<?php
-};
-add_action( 'admin_footer', $wpwaf_admin_bar_purge_js );
-add_action( 'wp_footer', $wpwaf_admin_bar_purge_js );
+	wp_enqueue_script( 'wpwaf-admin-bar-purge', WPWAF_URL . 'assets/js/admin-bar-purge.js', [], WPWAF_VERSION, true );
+	wp_add_inline_script( 'wpwaf-admin-bar-purge', 'var wpwafAdminBarPurge = ' . wp_json_encode( $data ) . ';', 'before' );
+}
+add_action( 'admin_enqueue_scripts', 'wpwaf_enqueue_admin_bar_purge' );
+add_action( 'wp_enqueue_scripts', 'wpwaf_enqueue_admin_bar_purge' );
 
 
 add_action( 'admin_notices', static function (): void {
@@ -190,7 +165,8 @@ add_action( 'admin_notices', static function (): void {
 	if ( ! $screen || strpos( $screen->id, 'wpwafmanager' ) === false ) return;
 	if ( WPWAF_Accounts::active() ) return;
 	// Don't show on the main credentials page.
-	if ( isset( $_GET['page'] ) && in_array( $_GET['page'], [ 'wpwafmanager', 'wpwafmanager-settings' ], true ) ) return;
+	// $plugin_page is the current admin page slug, set by wp-admin/admin.php.
+	if ( in_array( $GLOBALS['plugin_page'] ?? '', [ 'wpwafmanager', 'wpwafmanager-settings' ], true ) ) return;
 	printf(
 		'<div class="notice notice-warning"><p><strong>WP WAF Manager:</strong> No Cloudflare account connected. '
 		. '<a href="%s">Add your API credentials →</a></p></div>',
@@ -232,6 +208,9 @@ add_action( 'plugins_loaded', static function (): void {
 	WPWAF_Page_Rules::init();
 	WPWAF_Analytics::init();
 	WPWAF_Reports::init();
+	WPWAF_Rule_Check_Daily::init();
+	// Abilities API (WordPress 6.9+): AI tools and MCP clients.
+	WPWAF_Abilities::init();
 } );
 
 register_activation_hook( __FILE__, static function (): void {
@@ -250,4 +229,7 @@ register_deactivation_hook( __FILE__, static function (): void {
 	}
 	// Client Reports check for due emails hourly; stop that while deactivated.
 	wp_clear_scheduled_hook( 'wpwaf_reports_cron' );
+	// The daily rule check is scheduled again on activation if it is on.
+	wp_clear_scheduled_hook( 'wpwaf_rule_check_daily' );
+	wp_clear_scheduled_hook( 'wpwaf_rule_check_continue' );
 } );

@@ -178,7 +178,7 @@ final class WPWAF_Upgrade_Safety {
 		printf(
 			'<div class="notice notice-warning"><p><strong>WP WAF Manager:</strong> %1$s</p><ul style="list-style:disc;margin-left:20px">%2$s</ul><p>%3$s</p></div>',
 			esc_html( sprintf( 'You are using the copy in the "%s" folder. Another copy of the plugin is also installed:', dirname( self::$basename ) ) ),
-			$items, // Escaped above.
+			wp_kses( $items, [ 'li' => [], 'code' => [] ] ),
 			esc_html( 'You can delete the other copy from the Plugins screen. Your settings are shared by both copies and will be kept.' )
 		);
 	}

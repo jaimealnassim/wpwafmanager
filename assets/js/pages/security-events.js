@@ -158,7 +158,7 @@ function renderTable(filterAction){
   };
 
   tbody.innerHTML = rows.map(e => {
-    const src  = SOURCE_MAP[e.source] || escHtml(e.source || '-');
+    const src  = escHtml(e.source_label || SOURCE_MAP[e.source] || e.source || '-');
     const rule = e.ruleId && e.ruleId !== '0' ? `<br><span class="cfwaf-se-ray" style="margin-top:3px;display:block;">${escHtml(e.ruleId.slice(0,16))}…</span>` : '';
     return `<tr>
       <td class="cfwaf-se-time">${fmtTime(e.datetime)}</td>

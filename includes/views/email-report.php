@@ -11,6 +11,7 @@
  * zone's plan cannot provide are left out quietly.
  */
 defined( 'ABSPATH' ) || exit;
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Included from a class method, so these variables are local to it, not globals.
 
 $c       = WPWAF_Reports::color( $brand );
 $c_light = WPWAF_Reports::tint( $c, 0.62 );
@@ -26,56 +27,64 @@ $on      = static fn( string $k ): bool => ! empty( $sec[ $k ] );
 $client  = (string) ( ( $report['contact'] ?? '' ) !== '' ? $report['contact'] : ( $report['name'] ?? '' ) );
 $inner   = 536; // 600 minus 32px padding each side
 
-/** Small helpers kept local to the template. */
-$e   = static fn( $v ): string => esc_html( (string) $v );
-$num = static fn( $n ): string => esc_html( WPWAF_Reports::compact( (float) $n ) );
+/*
+ * Template helpers. Each one prints its markup and escapes every value as it
+ * prints it.
+ */
 
-$delta = static function ( $cur, $prev, bool $good_when_up = true, bool $points = false ) use ( $muted ): string {
+/** A count in short form ("1.2K"). */
+$num = static fn( $n ): string => WPWAF_Reports::compact( (float) $n );
+
+/**
+ * Prints the change against the previous period ("+12.5%", or points for
+ * rates) in green or red. Returns false, printing nothing, when there is no
+ * previous value to compare with.
+ */
+$delta = static function ( $cur, $prev, bool $good_when_up = true, bool $points = false ) use ( $muted ): bool {
 	if ( $points ) {
 		if ( ! is_numeric( $prev ) || (float) $prev <= 0 ) {
-			return '';
+			return false;
 		}
 		$d = round( (float) $cur - (float) $prev, 1 );
 	} else {
 		$d = WPWAF_Reports::change( (float) $cur, (float) $prev );
 		if ( $d === null ) {
-			return '';
+			return false;
 		}
 	}
 	if ( abs( $d ) < 0.1 ) {
-		return '<span style="color:' . $muted . ';">No change</span>';
+		echo '<span style="color:' . esc_attr( $muted ) . ';">No change</span>';
+		return true;
 	}
 	$up    = $d > 0;
 	$color = $up === $good_when_up ? '#047857' : '#b91c1c';
-	$arrow = $up ? '&#9650;' : '&#9660;';
 	$text  = ( $up ? '+' : '' ) . number_format( $d, 1 ) . ( $points ? ' pts' : '%' );
-	return '<span style="color:' . $color . ';">' . $arrow . ' ' . esc_html( $text ) . '</span>';
+	echo '<span style="color:' . esc_attr( $color ) . ';">' . ( $up ? '&#9650;' : '&#9660;' ) . ' ' . esc_html( $text ) . '</span>';
+	return true;
 };
 
-$heading = static function ( string $title, string $sub = '' ) use ( $c, $ink, $muted, $font ): string {
-	return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;"><tr>'
-		. '<td style="border-left:3px solid ' . $c . ';padding:0 0 0 10px;font-family:' . $font . ';">'
-		. '<div style="font-size:15px;line-height:20px;font-weight:bold;color:' . $ink . ';">' . esc_html( $title ) . '</div>'
-		. ( $sub !== '' ? '<div style="font-size:12px;line-height:18px;color:' . $muted . ';">' . esc_html( $sub ) . '</div>' : '' )
+/** Prints a section heading with an optional subtitle. */
+$heading = static function ( string $title, string $sub = '' ) use ( $c, $ink, $muted, $font ): void {
+	echo '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px;"><tr>'
+		. '<td style="border-left:3px solid ' . esc_attr( $c ) . ';padding:0 0 0 10px;font-family:' . esc_attr( $font ) . ';">'
+		. '<div style="font-size:15px;line-height:20px;font-weight:bold;color:' . esc_attr( $ink ) . ';">' . esc_html( $title ) . '</div>'
+		. ( $sub !== '' ? '<div style="font-size:12px;line-height:18px;color:' . esc_attr( $muted ) . ';">' . esc_html( $sub ) . '</div>' : '' )
 		. '</td></tr></table>';
 };
 
-/** A horizontal bar row: label, bar, value. */
-$hbar = static function ( string $label, float $value, float $max, string $value_text, string $color ) use ( $ink, $muted, $font, $line ): string {
+/** Prints a horizontal bar row: label, bar, value. */
+$hbar = static function ( string $label, float $value, float $max, string $value_text, string $color ) use ( $ink, $muted, $font ): void {
 	$pct = $max > 0 ? max( 1, (int) round( $value / $max * 100 ) ) : 0;
-	return '<tr>'
-		. '<td width="170" style="width:170px;padding:5px 10px 5px 0;font-family:' . $font . ';font-size:13px;line-height:18px;color:' . $ink . ';word-break:break-word;">' . esc_html( $label ) . '</td>'
+	echo '<tr>'
+		. '<td width="170" style="width:170px;padding:5px 10px 5px 0;font-family:' . esc_attr( $font ) . ';font-size:13px;line-height:18px;color:' . esc_attr( $ink ) . ';word-break:break-word;">' . esc_html( $label ) . '</td>'
 		. '<td style="padding:5px 0;">'
 		. '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
-		. ( $pct > 0 ? '<td width="' . $pct . '%" style="width:' . $pct . '%;height:10px;line-height:10px;font-size:0;background:' . $color . ';border-radius:5px;">&nbsp;</td>' : '' )
+		. ( $pct > 0 ? '<td width="' . (int) $pct . '%" style="width:' . (int) $pct . '%;height:10px;line-height:10px;font-size:0;background:' . esc_attr( $color ) . ';border-radius:5px;">&nbsp;</td>' : '' )
 		. ( $pct < 100 ? '<td style="height:10px;line-height:10px;font-size:0;">&nbsp;</td>' : '' )
 		. '</tr></table></td>'
-		. '<td width="90" align="right" style="width:90px;padding:5px 0 5px 10px;font-family:' . $font . ';font-size:13px;line-height:18px;color:' . $muted . ';white-space:nowrap;">' . esc_html( $value_text ) . '</td>'
+		. '<td width="90" align="right" style="width:90px;padding:5px 0 5px 10px;font-family:' . esc_attr( $font ) . ';font-size:13px;line-height:18px;color:' . esc_attr( $muted ) . ';white-space:nowrap;">' . esc_html( $value_text ) . '</td>'
 		. '</tr>';
 };
-
-$section_open  = '<tr><td style="padding:8px 32px 20px;">';
-$section_close = '</td></tr>';
 
 // ── Totals across all zones (for the overview and the preheader) ─────────────
 $all_req = 0;
@@ -98,51 +107,51 @@ $preheader = sprintf(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="x-apple-disable-message-reformatting">
-<title><?php echo $e( $agency !== '' ? $agency . ' website report' : 'Website report' ); ?></title>
+<title><?php echo esc_html( $agency !== '' ? $agency . ' website report' : 'Website report' ); ?></title>
 </head>
 <body style="margin:0;padding:0;background:#f3f4f6;-webkit-text-size-adjust:100%;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#f3f4f6;"><?php echo $e( $preheader ); ?></div>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#f3f4f6;"><?php echo esc_html( $preheader ); ?></div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f6;">
 <tr><td align="center" style="padding:24px 12px;">
 
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px;background:#ffffff;border:1px solid <?php echo $line; ?>;border-radius:12px;">
-	<tr><td style="height:5px;line-height:5px;font-size:0;background:<?php echo $c; ?>;border-radius:12px 12px 0 0;">&nbsp;</td></tr>
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px;background:#ffffff;border:1px solid <?php echo esc_attr( $line ); ?>;border-radius:12px;">
+	<tr><td style="height:5px;line-height:5px;font-size:0;background:<?php echo esc_attr( $c ); ?>;border-radius:12px 12px 0 0;">&nbsp;</td></tr>
 
 	<!-- Header -->
 	<tr><td style="padding:24px 32px 8px;">
 		<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-			<td valign="middle" style="font-family:<?php echo $font; ?>;">
+			<td valign="middle" style="font-family:<?php echo esc_attr( $font ); ?>;">
 				<?php if ( ! empty( $brand['logo_url'] ) ) : ?>
 					<img src="<?php echo esc_url( (string) $brand['logo_url'] ); ?>" alt="<?php echo esc_attr( $agency ); ?>" height="40" style="display:block;height:40px;width:auto;max-width:220px;border:0;outline:none;text-decoration:none;">
 				<?php else : ?>
-					<div style="font-size:18px;line-height:24px;font-weight:bold;color:<?php echo $ink; ?>;"><?php echo $e( $agency ); ?></div>
+					<div style="font-size:18px;line-height:24px;font-weight:bold;color:<?php echo esc_attr( $ink ); ?>;"><?php echo esc_html( $agency ); ?></div>
 				<?php endif; ?>
 			</td>
-			<td valign="middle" align="right" style="font-family:<?php echo $font; ?>;">
-				<div style="font-size:11px;line-height:16px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:<?php echo $muted; ?>;">Website report</div>
-				<div style="font-size:13px;line-height:18px;color:<?php echo $ink; ?>;"><?php echo $e( $period ); ?></div>
+			<td valign="middle" align="right" style="font-family:<?php echo esc_attr( $font ); ?>;">
+				<div style="font-size:11px;line-height:16px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:<?php echo esc_attr( $muted ); ?>;">Website report</div>
+				<div style="font-size:13px;line-height:18px;color:<?php echo esc_attr( $ink ); ?>;"><?php echo esc_html( $period ); ?></div>
 			</td>
 		</tr></table>
 	</td></tr>
 
 	<!-- Greeting -->
-	<tr><td style="padding:16px 32px 8px;font-family:<?php echo $font; ?>;font-size:15px;line-height:23px;color:<?php echo $ink; ?>;">
-		<p style="margin:0 0 10px;">Hi<?php echo $client !== '' ? ' ' . $e( $client ) : ''; ?>,</p>
+	<tr><td style="padding:16px 32px 8px;font-family:<?php echo esc_attr( $font ); ?>;font-size:15px;line-height:23px;color:<?php echo esc_attr( $ink ); ?>;">
+		<p style="margin:0 0 10px;">Hi<?php echo $client !== '' ? ' ' . esc_html( $client ) : ''; ?>,</p>
 		<?php if ( trim( (string) ( $report['intro'] ?? '' ) ) !== '' ) : ?>
-			<p style="margin:0 0 10px;"><?php echo nl2br( $e( $report['intro'] ) ); ?></p>
+			<p style="margin:0 0 10px;"><?php echo wp_kses( nl2br( esc_html( $report['intro'] ) ), [ 'br' => [] ] ); ?></p>
 		<?php else : ?>
-			<p style="margin:0 0 10px;">Here is how your website performed <?php echo count( $zones ) > 1 ? 'across your sites' : ''; ?> for <?php echo $e( $period ); ?>, including visitors, speed and the security protection working in the background.</p>
+			<p style="margin:0 0 10px;">Here is how your website performed <?php echo count( $zones ) > 1 ? 'across your sites' : ''; ?> for <?php echo esc_html( $period ); ?>, including visitors, speed and the security protection working in the background.</p>
 		<?php endif; ?>
 	</td></tr>
 
 	<?php if ( count( $zones ) > 1 ) : ?>
 	<!-- Overview of all sites -->
-	<?php echo $section_open; ?>
-		<?php echo $heading( 'All sites at a glance' ); ?>
-		<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid <?php echo $line; ?>;border-radius:8px;">
+	<tr><td style="padding:8px 32px 20px;">
+		<?php $heading( 'All sites at a glance' ); ?>
+		<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid <?php echo esc_attr( $line ); ?>;border-radius:8px;">
 			<tr style="background:#f9fafb;">
 				<?php foreach ( [ 'Site', 'Visitors', 'Requests', 'Threats stopped', 'From cache' ] as $i => $h ) : ?>
-				<td <?php echo $i ? 'align="right"' : ''; ?> style="padding:9px 10px;font-family:<?php echo $font; ?>;font-size:11px;font-weight:bold;letter-spacing:.5px;text-transform:uppercase;color:<?php echo $muted; ?>;border-bottom:1px solid <?php echo $line; ?>;"><?php echo $e( $h ); ?></td>
+				<td <?php echo $i ? 'align="right"' : ''; ?> style="padding:9px 10px;font-family:<?php echo esc_attr( $font ); ?>;font-size:11px;font-weight:bold;letter-spacing:.5px;text-transform:uppercase;color:<?php echo esc_attr( $muted ); ?>;border-bottom:1px solid <?php echo esc_attr( $line ); ?>;"><?php echo esc_html( $h ); ?></td>
 				<?php endforeach; ?>
 			</tr>
 			<?php foreach ( $zones as $z ) :
@@ -151,15 +160,15 @@ $preheader = sprintf(
 				$tt = $t['totals'] ?? [];
 			?>
 			<tr>
-				<td style="padding:9px 10px;font-family:<?php echo $font; ?>;font-size:13px;color:<?php echo $ink; ?>;border-bottom:1px solid <?php echo $line; ?>;word-break:break-all;"><?php echo $e( $z['name'] ); ?></td>
+				<td style="padding:9px 10px;font-family:<?php echo esc_attr( $font ); ?>;font-size:13px;color:<?php echo esc_attr( $ink ); ?>;border-bottom:1px solid <?php echo esc_attr( $line ); ?>;word-break:break-all;"><?php echo esc_html( $z['name'] ); ?></td>
 				<?php foreach ( [ 'uniques', 'requests', 'threats' ] as $k ) : ?>
-				<td align="right" style="padding:9px 10px;font-family:<?php echo $font; ?>;font-size:13px;color:<?php echo $ink; ?>;border-bottom:1px solid <?php echo $line; ?>;"><?php echo $ok ? $num( $tt[ $k ] ?? 0 ) : '-'; ?></td>
+				<td align="right" style="padding:9px 10px;font-family:<?php echo esc_attr( $font ); ?>;font-size:13px;color:<?php echo esc_attr( $ink ); ?>;border-bottom:1px solid <?php echo esc_attr( $line ); ?>;"><?php echo $ok ? esc_html( $num( $tt[ $k ] ?? 0 ) ) : '-'; ?></td>
 				<?php endforeach; ?>
-				<td align="right" style="padding:9px 10px;font-family:<?php echo $font; ?>;font-size:13px;color:<?php echo $ink; ?>;border-bottom:1px solid <?php echo $line; ?>;"><?php echo $ok ? $e( number_format( (float) ( $tt['cache_rate'] ?? 0 ), 0 ) . '%' ) : '-'; ?></td>
+				<td align="right" style="padding:9px 10px;font-family:<?php echo esc_attr( $font ); ?>;font-size:13px;color:<?php echo esc_attr( $ink ); ?>;border-bottom:1px solid <?php echo esc_attr( $line ); ?>;"><?php echo $ok ? esc_html( number_format( (float) ( $tt['cache_rate'] ?? 0 ), 0 ) . '%' ) : '-'; ?></td>
 			</tr>
 			<?php endforeach; ?>
 		</table>
-	<?php echo $section_close; ?>
+	</td></tr>
 	<?php endif; ?>
 
 	<?php foreach ( $zones as $zi => $z ) :
@@ -187,24 +196,25 @@ $preheader = sprintf(
 		}
 	?>
 
-	<!-- Site: <?php echo $e( $z['name'] ); ?> -->
+	<!-- Site: <?php echo esc_html( $z['name'] ); ?> -->
 	<tr><td style="padding:<?php echo $zi === 0 && count( $zones ) === 1 ? '8px' : '20px'; ?> 32px 4px;">
-		<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:<?php echo $c_wash; ?>;border-radius:8px;"><tr>
-			<td style="padding:12px 16px;font-family:<?php echo $font; ?>;">
-				<div style="font-size:11px;line-height:16px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:<?php echo $muted; ?>;">Website</div>
-				<div style="font-size:19px;line-height:26px;font-weight:bold;color:<?php echo $ink; ?>;word-break:break-all;"><?php echo $e( $z['name'] ); ?></div>
+		<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:<?php echo esc_attr( $c_wash ); ?>;border-radius:8px;"><tr>
+			<td style="padding:12px 16px;font-family:<?php echo esc_attr( $font ); ?>;">
+				<div style="font-size:11px;line-height:16px;font-weight:bold;letter-spacing:1px;text-transform:uppercase;color:<?php echo esc_attr( $muted ); ?>;">Website</div>
+				<div style="font-size:19px;line-height:26px;font-weight:bold;color:<?php echo esc_attr( $ink ); ?>;word-break:break-all;"><?php echo esc_html( $z['name'] ); ?></div>
 			</td>
 		</tr></table>
 	</td></tr>
 
 	<?php if ( $on( 'summary' ) && ! empty( $t['ok'] ) ) :
+		// Label, value, and the arguments for $delta().
 		$tiles = [
-			[ 'Unique visitors', $num( $tt['uniques'] ?? 0 ), $delta( $tt['uniques'] ?? 0, $pv['uniques'] ?? 0 ) ],
-			[ 'Page views', $num( $tt['page_views'] ?? 0 ), $delta( $tt['page_views'] ?? 0, $pv['page_views'] ?? 0 ) ],
-			[ 'Requests', $num( $tt['requests'] ?? 0 ), $delta( $tt['requests'] ?? 0, $pv['requests'] ?? 0 ) ],
-			[ 'Threats stopped', $num( $tt['threats'] ?? 0 ), $delta( $tt['threats'] ?? 0, $pv['threats'] ?? 0, false ) ],
-			[ 'Served from cache', $e( number_format( (float) ( $tt['cache_rate'] ?? 0 ), 0 ) . '%' ), $delta( $tt['cache_rate'] ?? 0, $pv['cache_rate'] ?? 0, true, true ) ],
-			[ 'Data delivered', $e( WPWAF_Reports::bytes( (float) ( $tt['bytes'] ?? 0 ) ) ), $delta( $tt['bytes'] ?? 0, $pv['bytes'] ?? 0 ) ],
+			[ 'Unique visitors', $num( $tt['uniques'] ?? 0 ), [ $tt['uniques'] ?? 0, $pv['uniques'] ?? 0 ] ],
+			[ 'Page views', $num( $tt['page_views'] ?? 0 ), [ $tt['page_views'] ?? 0, $pv['page_views'] ?? 0 ] ],
+			[ 'Requests', $num( $tt['requests'] ?? 0 ), [ $tt['requests'] ?? 0, $pv['requests'] ?? 0 ] ],
+			[ 'Threats stopped', $num( $tt['threats'] ?? 0 ), [ $tt['threats'] ?? 0, $pv['threats'] ?? 0, false ] ],
+			[ 'Served from cache', number_format( (float) ( $tt['cache_rate'] ?? 0 ), 0 ) . '%', [ $tt['cache_rate'] ?? 0, $pv['cache_rate'] ?? 0, true, true ] ],
+			[ 'Data delivered', WPWAF_Reports::bytes( (float) ( $tt['bytes'] ?? 0 ) ), [ $tt['bytes'] ?? 0, $pv['bytes'] ?? 0 ] ],
 		];
 		$req  = (int) ( $tt['requests'] ?? 0 );
 		$chg  = WPWAF_Reports::change( $req, (float) ( $pv['requests'] ?? 0 ) );
@@ -222,17 +232,17 @@ $preheader = sprintf(
 			$says[] = 'No threats reached your site in this period.';
 		}
 	?>
-	<?php echo $section_open; ?>
+	<tr><td style="padding:8px 32px 20px;">
 		<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 			<?php foreach ( array_chunk( $tiles, 3 ) as $row ) : ?>
 			<tr>
 				<?php foreach ( $row as $i => $tile ) : ?>
 				<td width="33%" valign="top" style="width:33%;padding:<?php echo $i === 0 ? '0 6px 12px 0' : ( $i === 2 ? '0 0 12px 6px' : '0 6px 12px' ); ?>;">
-					<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid <?php echo $line; ?>;border-radius:8px;"><tr>
-						<td style="padding:12px 12px 10px;font-family:<?php echo $font; ?>;">
-							<div style="font-size:11px;line-height:15px;color:<?php echo $muted; ?>;"><?php echo $e( $tile[0] ); ?></div>
-							<div style="font-size:22px;line-height:30px;font-weight:bold;color:<?php echo $ink; ?>;"><?php echo $tile[1]; ?></div>
-							<div style="font-size:11px;line-height:15px;min-height:15px;"><?php echo $tile[2] !== '' ? $tile[2] : '&nbsp;'; ?></div>
+					<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid <?php echo esc_attr( $line ); ?>;border-radius:8px;"><tr>
+						<td style="padding:12px 12px 10px;font-family:<?php echo esc_attr( $font ); ?>;">
+							<div style="font-size:11px;line-height:15px;color:<?php echo esc_attr( $muted ); ?>;"><?php echo esc_html( $tile[0] ); ?></div>
+							<div style="font-size:22px;line-height:30px;font-weight:bold;color:<?php echo esc_attr( $ink ); ?>;"><?php echo esc_html( $tile[1] ); ?></div>
+							<div style="font-size:11px;line-height:15px;min-height:15px;"><?php if ( ! $delta( ...$tile[2] ) ) { echo '&nbsp;'; } ?></div>
 						</td>
 					</tr></table>
 				</td>
@@ -240,9 +250,9 @@ $preheader = sprintf(
 			</tr>
 			<?php endforeach; ?>
 		</table>
-		<p style="margin:4px 0 0;font-family:<?php echo $font; ?>;font-size:14px;line-height:22px;color:#374151;"><?php echo $e( implode( ' ', $says ) ); ?></p>
-		<p style="margin:6px 0 0;font-family:<?php echo $font; ?>;font-size:11px;line-height:16px;color:<?php echo $muted; ?>;">Changes compare with the previous period of the same length.</p>
-	<?php echo $section_close; ?>
+		<p style="margin:4px 0 0;font-family:<?php echo esc_attr( $font ); ?>;font-size:14px;line-height:22px;color:#374151;"><?php echo esc_html( implode( ' ', $says ) ); ?></p>
+		<p style="margin:6px 0 0;font-family:<?php echo esc_attr( $font ); ?>;font-size:11px;line-height:16px;color:<?php echo esc_attr( $muted ); ?>;">Changes compare with the previous period of the same length.</p>
+	</td></tr>
 	<?php endif; ?>
 
 	<?php if ( $on( 'traffic' ) && ! empty( $t['ok'] ) && ! empty( $t['series'] ) ) :
@@ -254,8 +264,8 @@ $preheader = sprintf(
 		$H      = 120;
 		$every  = $hourly ? 6 : ( $n <= 8 ? 1 : ( $n <= 16 ? 2 : 5 ) );
 	?>
-	<?php echo $section_open; ?>
-		<?php echo $heading( $hourly ? 'Traffic by hour' : 'Traffic by day', 'Requests, split by where they were served from' ); ?>
+	<tr><td style="padding:8px 32px 20px;">
+		<?php $heading( $hourly ? 'Traffic by hour' : 'Traffic by day', 'Requests, split by where they were served from' ); ?>
 		<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="<?php echo (int) ( $colw * $n ); ?>" style="width:<?php echo (int) ( $colw * $n ); ?>px;max-width:100%;">
 			<tr>
 				<?php foreach ( $series as $row ) :
@@ -266,11 +276,11 @@ $preheader = sprintf(
 					$hu  = $h - $hc;
 					$tip = ( $hourly ? gmdate( 'M j H:00', (int) strtotime( (string) $row['t'] ) ) : gmdate( 'M j', (int) strtotime( (string) $row['t'] ) ) ) . ': ' . number_format( $req ) . ' requests';
 				?>
-				<td width="<?php echo $colw; ?>" valign="bottom" align="center" style="width:<?php echo $colw; ?>px;height:<?php echo $H; ?>px;vertical-align:bottom;padding:0;" title="<?php echo esc_attr( $tip ); ?>">
+				<td width="<?php echo (int) $colw; ?>" valign="bottom" align="center" style="width:<?php echo (int) $colw; ?>px;height:<?php echo (int) $H; ?>px;vertical-align:bottom;padding:0;" title="<?php echo esc_attr( $tip ); ?>">
 					<?php if ( $h > 0 ) : ?>
-					<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="<?php echo $barw; ?>" style="width:<?php echo $barw; ?>px;">
-						<?php if ( $hu > 0 ) : ?><tr><td height="<?php echo $hu; ?>" style="height:<?php echo $hu; ?>px;line-height:<?php echo $hu; ?>px;font-size:0;background:<?php echo $c_light; ?>;border-radius:<?php echo $barw >= 8 ? '3px 3px 0 0' : '0'; ?>;">&nbsp;</td></tr><?php endif; ?>
-						<?php if ( $hc > 0 ) : ?><tr><td height="<?php echo $hc; ?>" style="height:<?php echo $hc; ?>px;line-height:<?php echo $hc; ?>px;font-size:0;background:<?php echo $c; ?>;<?php echo $hu === 0 && $barw >= 8 ? 'border-radius:3px 3px 0 0;' : ''; ?>">&nbsp;</td></tr><?php endif; ?>
+					<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="<?php echo (int) $barw; ?>" style="width:<?php echo (int) $barw; ?>px;">
+						<?php if ( $hu > 0 ) : ?><tr><td height="<?php echo (int) $hu; ?>" style="height:<?php echo (int) $hu; ?>px;line-height:<?php echo (int) $hu; ?>px;font-size:0;background:<?php echo esc_attr( $c_light ); ?>;border-radius:<?php echo $barw >= 8 ? '3px 3px 0 0' : '0'; ?>;">&nbsp;</td></tr><?php endif; ?>
+						<?php if ( $hc > 0 ) : ?><tr><td height="<?php echo (int) $hc; ?>" style="height:<?php echo (int) $hc; ?>px;line-height:<?php echo (int) $hc; ?>px;font-size:0;background:<?php echo esc_attr( $c ); ?>;<?php echo $hu === 0 && $barw >= 8 ? 'border-radius:3px 3px 0 0;' : ''; ?>">&nbsp;</td></tr><?php endif; ?>
 					</table>
 					<?php endif; ?>
 				</td>
@@ -284,21 +294,21 @@ $preheader = sprintf(
 						$lb = $hourly ? gmdate( 'H:00', $ts ) : ( $n <= 8 ? gmdate( 'D j', $ts ) : gmdate( 'M j', $ts ) );
 					}
 				?>
-				<td width="<?php echo $colw; ?>" align="<?php echo $barw < $colw - 8 ? 'center' : 'left'; ?>" valign="top" style="width:<?php echo $colw; ?>px;padding:6px 0 0;font-family:<?php echo $font; ?>;font-size:10px;line-height:12px;color:<?php echo $muted; ?>;white-space:nowrap;border-top:1px solid <?php echo $line; ?>;"><?php echo $lb !== '' ? $e( $lb ) : '&nbsp;'; ?></td>
+				<td width="<?php echo (int) $colw; ?>" align="<?php echo $barw < $colw - 8 ? 'center' : 'left'; ?>" valign="top" style="width:<?php echo (int) $colw; ?>px;padding:6px 0 0;font-family:<?php echo esc_attr( $font ); ?>;font-size:10px;line-height:12px;color:<?php echo esc_attr( $muted ); ?>;white-space:nowrap;border-top:1px solid <?php echo esc_attr( $line ); ?>;"><?php echo $lb !== '' ? esc_html( $lb ) : '&nbsp;'; ?></td>
 				<?php endforeach; ?>
 			</tr>
 		</table>
 		<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px;"><tr>
-			<td style="width:10px;height:10px;line-height:10px;font-size:0;background:<?php echo $c; ?>;border-radius:2px;">&nbsp;</td>
-			<td style="padding:0 16px 0 6px;font-family:<?php echo $font; ?>;font-size:12px;color:<?php echo $muted; ?>;">From Cloudflare's cache</td>
-			<td style="width:10px;height:10px;line-height:10px;font-size:0;background:<?php echo $c_light; ?>;border-radius:2px;">&nbsp;</td>
-			<td style="padding:0 0 0 6px;font-family:<?php echo $font; ?>;font-size:12px;color:<?php echo $muted; ?>;">From your server</td>
+			<td style="width:10px;height:10px;line-height:10px;font-size:0;background:<?php echo esc_attr( $c ); ?>;border-radius:2px;">&nbsp;</td>
+			<td style="padding:0 16px 0 6px;font-family:<?php echo esc_attr( $font ); ?>;font-size:12px;color:<?php echo esc_attr( $muted ); ?>;">From Cloudflare's cache</td>
+			<td style="width:10px;height:10px;line-height:10px;font-size:0;background:<?php echo esc_attr( $c_light ); ?>;border-radius:2px;">&nbsp;</td>
+			<td style="padding:0 0 0 6px;font-family:<?php echo esc_attr( $font ); ?>;font-size:12px;color:<?php echo esc_attr( $muted ); ?>;">From your server</td>
 		</tr></table>
-		<p style="margin:8px 0 0;font-family:<?php echo $font; ?>;font-size:12px;line-height:18px;color:<?php echo $muted; ?>;">Busiest <?php echo $hourly ? 'hour' : 'day'; ?>: <?php
+		<p style="margin:8px 0 0;font-family:<?php echo esc_attr( $font ); ?>;font-size:12px;line-height:18px;color:<?php echo esc_attr( $muted ); ?>;">Busiest <?php echo $hourly ? 'hour' : 'day'; ?>: <?php
 			$peak = array_reduce( $series, static fn( $carry, $r ) => ( $carry === null || (int) $r['requests'] > (int) $carry['requests'] ) ? $r : $carry );
-			echo $e( ( $hourly ? gmdate( 'M j, H:00', (int) strtotime( (string) $peak['t'] ) ) . ' UTC' : gmdate( 'l, M j', (int) strtotime( (string) $peak['t'] ) ) ) . ' with ' . number_format( (int) $peak['requests'] ) . ' requests.' );
+			echo esc_html( ( $hourly ? gmdate( 'M j, H:00', (int) strtotime( (string) $peak['t'] ) ) . ' UTC' : gmdate( 'l, M j', (int) strtotime( (string) $peak['t'] ) ) ) . ' with ' . number_format( (int) $peak['requests'] ) . ' requests.' );
 		?></p>
-	<?php echo $section_close; ?>
+	</td></tr>
 	<?php endif; ?>
 
 	<?php if ( $on( 'cache' ) && ! empty( $t['ok'] ) && (int) ( $tt['requests'] ?? 0 ) > 0 ) :
@@ -308,22 +318,22 @@ $preheader = sprintf(
 		$cb    = (float) ( $tt['cached_bytes'] ?? 0 );
 		$saved = $bytes > 0 ? round( $cb / $bytes * 100 ) : 0;
 	?>
-	<?php echo $section_open; ?>
-		<?php echo $heading( 'Speed and bandwidth' ); ?>
+	<tr><td style="padding:8px 32px 20px;">
+		<?php $heading( 'Speed and bandwidth' ); ?>
 		<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-			<tr><td style="padding:0 0 6px;font-family:<?php echo $font; ?>;font-size:13px;color:<?php echo $ink; ?>;"><strong><?php echo $e( number_format( $rate, 0 ) . '%' ); ?></strong> of requests served from cache</td></tr>
+			<tr><td style="padding:0 0 6px;font-family:<?php echo esc_attr( $font ); ?>;font-size:13px;color:<?php echo esc_attr( $ink ); ?>;"><strong><?php echo esc_html( number_format( $rate, 0 ) . '%' ); ?></strong> of requests served from cache</td></tr>
 			<tr><td style="padding:0 0 14px;">
 				<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f6;border-radius:6px;"><tr>
-					<td width="<?php echo $rate_w; ?>%" style="width:<?php echo $rate_w; ?>%;height:12px;line-height:12px;font-size:0;background:<?php echo $c; ?>;border-radius:6px;">&nbsp;</td>
+					<td width="<?php echo (int) $rate_w; ?>%" style="width:<?php echo (int) $rate_w; ?>%;height:12px;line-height:12px;font-size:0;background:<?php echo esc_attr( $c ); ?>;border-radius:6px;">&nbsp;</td>
 					<?php if ( $rate_w < 100 ) : ?><td style="height:12px;line-height:12px;font-size:0;">&nbsp;</td><?php endif; ?>
 				</tr></table>
 			</td></tr>
-			<tr><td style="font-family:<?php echo $font; ?>;font-size:14px;line-height:22px;color:#374151;">
-				Cloudflare delivered <strong><?php echo $e( WPWAF_Reports::bytes( $bytes ) ); ?></strong> of pages, images and files to your visitors<?php echo $cb > 0 ? ', and <strong>' . $e( WPWAF_Reports::bytes( $cb ) ) . '</strong> (' . $e( $saved . '%' ) . ') of that came from its cache instead of your server' : ''; ?>.
-				<?php if ( (float) ( $tt['ssl_rate'] ?? 0 ) > 0 ) : ?> <?php echo $e( number_format( (float) $tt['ssl_rate'], 0 ) . '%' ); ?> of requests used a secure HTTPS connection.<?php endif; ?>
+			<tr><td style="font-family:<?php echo esc_attr( $font ); ?>;font-size:14px;line-height:22px;color:#374151;">
+				Cloudflare delivered <strong><?php echo esc_html( WPWAF_Reports::bytes( $bytes ) ); ?></strong> of pages, images and files to your visitors<?php echo $cb > 0 ? ', and <strong>' . esc_html( WPWAF_Reports::bytes( $cb ) ) . '</strong> (' . esc_html( $saved . '%' ) . ') of that came from its cache instead of your server' : ''; ?>.
+				<?php if ( (float) ( $tt['ssl_rate'] ?? 0 ) > 0 ) : ?> <?php echo esc_html( number_format( (float) $tt['ssl_rate'], 0 ) . '%' ); ?> of requests used a secure HTTPS connection.<?php endif; ?>
 			</td></tr>
 		</table>
-	<?php echo $section_close; ?>
+	</td></tr>
 	<?php endif; ?>
 
 	<?php if ( $on( 'countries' ) && ! empty( $t['ok'] ) && ! empty( $t['countries'] ) ) :
@@ -331,14 +341,14 @@ $preheader = sprintf(
 		$maxc  = max( 1, (int) ( $rows[0]['requests'] ?? 1 ) );
 		$total = max( 1, (int) ( $tt['requests'] ?? 1 ) );
 	?>
-	<?php echo $section_open; ?>
-		<?php echo $heading( 'Where your visitors come from', 'Share of all requests' ); ?>
+	<tr><td style="padding:8px 32px 20px;">
+		<?php $heading( 'Where your visitors come from', 'Share of all requests' ); ?>
 		<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 			<?php foreach ( $rows as $row ) : ?>
-				<?php echo $hbar( WPWAF_Reports::country( (string) $row['key'] ), (float) $row['requests'], (float) $maxc, number_format( (int) $row['requests'] / $total * 100, 1 ) . '%', $c ); ?>
+				<?php $hbar( WPWAF_Reports::country( (string) $row['key'] ), (float) $row['requests'], (float) $maxc, number_format( (int) $row['requests'] / $total * 100, 1 ) . '%', $c ); ?>
 			<?php endforeach; ?>
 		</table>
-	<?php echo $section_close; ?>
+	</td></tr>
 	<?php endif; ?>
 
 	<?php if ( $on( 'security' ) ) :
@@ -346,8 +356,8 @@ $preheader = sprintf(
 		$thr      = (int) ( $tt['threats'] ?? 0 );
 		if ( $show_sec || $thr > 0 || ! empty( $t['ok'] ) ) :
 	?>
-	<?php echo $section_open; ?>
-		<?php echo $heading( 'Security', 'What Cloudflare stopped for you' ); ?>
+	<tr><td style="padding:8px 32px 20px;">
+		<?php $heading( 'Security', 'What Cloudflare stopped for you' ); ?>
 		<?php if ( $show_sec ) :
 			$acts = [];
 			if ( $blocked ) $acts[] = [ 'Blocked', $blocked ];
@@ -356,9 +366,9 @@ $preheader = sprintf(
 			if ( $other ) $acts[] = [ 'Logged or allowed by your rules', $other ];
 			$maxa = max( 1, max( array_column( $acts, 1 ) ) );
 		?>
-			<p style="margin:0 0 10px;font-family:<?php echo $font; ?>;font-size:14px;line-height:22px;color:#374151;">Cloudflare checked suspicious traffic <?php echo $e( number_format( (int) $s['total'] ) ); ?> times<?php echo ! empty( $s['note'] ) ? ' in the period your plan includes' : ''; ?>.</p>
+			<p style="margin:0 0 10px;font-family:<?php echo esc_attr( $font ); ?>;font-size:14px;line-height:22px;color:#374151;">Cloudflare checked suspicious traffic <?php echo esc_html( number_format( (int) $s['total'] ) ); ?> times<?php echo ! empty( $s['note'] ) ? ' in the period your plan includes' : ''; ?>.</p>
 			<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-				<?php foreach ( $acts as $a ) : echo $hbar( $a[0], (float) $a[1], (float) $maxa, number_format( (int) $a[1] ), '#b91c1c' ); endforeach; ?>
+				<?php foreach ( $acts as $a ) : $hbar( $a[0], (float) $a[1], (float) $maxa, number_format( (int) $a[1] ), '#b91c1c' ); endforeach; ?>
 			</table>
 			<?php
 			$src = array_slice( (array) ( $s['by_source'] ?? [] ), 0, 3 );
@@ -366,37 +376,37 @@ $preheader = sprintf(
 			if ( $src || $pth ) : ?>
 			<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;"><tr>
 				<?php if ( $src ) : ?>
-				<td valign="top" width="50%" style="width:50%;padding-right:8px;font-family:<?php echo $font; ?>;">
-					<div style="font-size:11px;font-weight:bold;letter-spacing:.5px;text-transform:uppercase;color:<?php echo $muted; ?>;padding-bottom:4px;">Top protection</div>
-					<?php foreach ( $src as $r ) : ?><div style="font-size:13px;line-height:20px;color:<?php echo $ink; ?>;"><?php echo $e( WPWAF_Reports::source_name( (string) $r['key'] ) ); ?> <span style="color:<?php echo $muted; ?>;">(<?php echo $num( $r['count'] ); ?>)</span></div><?php endforeach; ?>
+				<td valign="top" width="50%" style="width:50%;padding-right:8px;font-family:<?php echo esc_attr( $font ); ?>;">
+					<div style="font-size:11px;font-weight:bold;letter-spacing:.5px;text-transform:uppercase;color:<?php echo esc_attr( $muted ); ?>;padding-bottom:4px;">Top protection</div>
+					<?php foreach ( $src as $r ) : ?><div style="font-size:13px;line-height:20px;color:<?php echo esc_attr( $ink ); ?>;"><?php echo esc_html( WPWAF_Reports::source_name( (string) $r['key'] ) ); ?> <span style="color:<?php echo esc_attr( $muted ); ?>;">(<?php echo esc_html( $num( $r['count'] ) ); ?>)</span></div><?php endforeach; ?>
 				</td>
 				<?php endif; ?>
 				<?php if ( $pth ) : ?>
-				<td valign="top" width="50%" style="width:50%;padding-left:8px;font-family:<?php echo $font; ?>;">
-					<div style="font-size:11px;font-weight:bold;letter-spacing:.5px;text-transform:uppercase;color:<?php echo $muted; ?>;padding-bottom:4px;">Most targeted pages</div>
-					<?php foreach ( $pth as $r ) : ?><div style="font-size:13px;line-height:20px;color:<?php echo $ink; ?>;word-break:break-all;"><?php echo $e( $r['key'] ); ?> <span style="color:<?php echo $muted; ?>;">(<?php echo $num( $r['count'] ); ?>)</span></div><?php endforeach; ?>
+				<td valign="top" width="50%" style="width:50%;padding-left:8px;font-family:<?php echo esc_attr( $font ); ?>;">
+					<div style="font-size:11px;font-weight:bold;letter-spacing:.5px;text-transform:uppercase;color:<?php echo esc_attr( $muted ); ?>;padding-bottom:4px;">Most targeted pages</div>
+					<?php foreach ( $pth as $r ) : ?><div style="font-size:13px;line-height:20px;color:<?php echo esc_attr( $ink ); ?>;word-break:break-all;"><?php echo esc_html( $r['key'] ); ?> <span style="color:<?php echo esc_attr( $muted ); ?>;">(<?php echo esc_html( $num( $r['count'] ) ); ?>)</span></div><?php endforeach; ?>
 				</td>
 				<?php endif; ?>
 			</tr></table>
 			<?php endif; ?>
 		<?php elseif ( $thr > 0 ) : ?>
-			<p style="margin:0;font-family:<?php echo $font; ?>;font-size:14px;line-height:22px;color:#374151;">Cloudflare stopped <strong><?php echo $e( number_format( $thr ) ); ?></strong> threats before they reached your site, such as known bad bots and attack attempts.</p>
+			<p style="margin:0;font-family:<?php echo esc_attr( $font ); ?>;font-size:14px;line-height:22px;color:#374151;">Cloudflare stopped <strong><?php echo esc_html( number_format( $thr ) ); ?></strong> threats before they reached your site, such as known bad bots and attack attempts.</p>
 		<?php else : ?>
-			<p style="margin:0;font-family:<?php echo $font; ?>;font-size:14px;line-height:22px;color:#374151;">No threats reached your site in this period. Cloudflare's protection stays on around the clock.</p>
+			<p style="margin:0;font-family:<?php echo esc_attr( $font ); ?>;font-size:14px;line-height:22px;color:#374151;">No threats reached your site in this period. Cloudflare's protection stays on around the clock.</p>
 		<?php endif; ?>
-	<?php echo $section_close; ?>
+	</td></tr>
 	<?php endif; endif; ?>
 
 	<?php if ( $on( 'pages' ) && ! empty( $top['ok'] ) && ! empty( $top['paths'] ) ) :
 		$rows = array_slice( (array) $top['paths'], 0, 6 );
 		$maxp = max( 1, (int) ( $rows[0]['count'] ?? 1 ) );
 	?>
-	<?php echo $section_open; ?>
-		<?php echo $heading( 'Most visited pages', ! empty( $top['note'] ) ? 'Visitor requests in the most recent period your plan includes' : 'Visitor requests' ); ?>
+	<tr><td style="padding:8px 32px 20px;">
+		<?php $heading( 'Most visited pages', ! empty( $top['note'] ) ? 'Visitor requests in the most recent period your plan includes' : 'Visitor requests' ); ?>
 		<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-			<?php foreach ( $rows as $row ) : echo $hbar( (string) $row['key'], (float) $row['count'], (float) $maxp, WPWAF_Reports::compact( (int) $row['count'] ), $c ); endforeach; ?>
+			<?php foreach ( $rows as $row ) : $hbar( (string) $row['key'], (float) $row['count'], (float) $maxp, WPWAF_Reports::compact( (int) $row['count'] ), $c ); endforeach; ?>
 		</table>
-	<?php echo $section_close; ?>
+	</td></tr>
 	<?php endif; ?>
 
 	<?php if ( $on( 'statuses' ) && ! empty( $t['ok'] ) && ! empty( $t['statuses'] ) ) :
@@ -417,30 +427,30 @@ $preheader = sprintf(
 		$maxs   = max( 1, max( $groups ) );
 		$sum    = max( 1, array_sum( $groups ) );
 	?>
-	<?php echo $section_open; ?>
-		<?php echo $heading( 'Page responses', 'How your site answered requests' ); ?>
+	<tr><td style="padding:8px 32px 20px;">
+		<?php $heading( 'Page responses', 'How your site answered requests' ); ?>
 		<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-			<?php foreach ( $groups as $g => $v ) : if ( $v <= 0 ) continue; echo $hbar( $labels[ $g ], (float) $v, (float) $maxs, number_format( $v / $sum * 100, 1 ) . '%', $colors[ $g ] ); endforeach; ?>
+			<?php foreach ( $groups as $g => $v ) : if ( $v <= 0 ) continue; $hbar( $labels[ $g ], (float) $v, (float) $maxs, number_format( $v / $sum * 100, 1 ) . '%', $colors[ $g ] ); endforeach; ?>
 		</table>
 		<?php if ( $groups['5'] > 0 && $groups['5'] / $sum >= 0.01 ) : ?>
-		<p style="margin:8px 0 0;font-family:<?php echo $font; ?>;font-size:12px;line-height:18px;color:<?php echo $muted; ?>;">Server errors were above 1% this period. We are keeping an eye on it.</p>
+		<p style="margin:8px 0 0;font-family:<?php echo esc_attr( $font ); ?>;font-size:12px;line-height:18px;color:<?php echo esc_attr( $muted ); ?>;">Server errors were above 1% this period. We are keeping an eye on it.</p>
 		<?php endif; ?>
-	<?php echo $section_close; ?>
+	</td></tr>
 	<?php endif; ?>
 
 	<?php endforeach; ?>
 
 	<!-- Footer -->
-	<tr><td style="padding:20px 32px 26px;border-top:1px solid <?php echo $line; ?>;font-family:<?php echo $font; ?>;font-size:12px;line-height:18px;color:<?php echo $muted; ?>;">
-		<?php if ( $agency !== '' ) : ?><div style="font-weight:bold;color:<?php echo $ink; ?>;"><?php echo $e( $agency ); ?></div><?php endif; ?>
-		<?php if ( trim( (string) ( $brand['footer_text'] ?? '' ) ) !== '' ) : ?><div><?php echo nl2br( $e( $brand['footer_text'] ) ); ?></div><?php endif; ?>
+	<tr><td style="padding:20px 32px 26px;border-top:1px solid <?php echo esc_attr( $line ); ?>;font-family:<?php echo esc_attr( $font ); ?>;font-size:12px;line-height:18px;color:<?php echo esc_attr( $muted ); ?>;">
+		<?php if ( $agency !== '' ) : ?><div style="font-weight:bold;color:<?php echo esc_attr( $ink ); ?>;"><?php echo esc_html( $agency ); ?></div><?php endif; ?>
+		<?php if ( trim( (string) ( $brand['footer_text'] ?? '' ) ) !== '' ) : ?><div><?php echo wp_kses( nl2br( esc_html( $brand['footer_text'] ) ), [ 'br' => [] ] ); ?></div><?php endif; ?>
 		<?php if ( ! empty( $brand['show_cloudflare'] ) ) : ?><div style="margin-top:8px;">Data provided by Cloudflare.</div><?php endif; ?>
 	</td></tr>
 </table>
 
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px;"><tr>
-	<td align="center" style="padding:14px 12px 0;font-family:<?php echo $font; ?>;font-size:11px;line-height:16px;color:#9ca3af;">
-		You receive this report because <?php echo $e( $agency !== '' ? $agency : 'your web team' ); ?> looks after your website. Reply to this email with any questions.
+	<td align="center" style="padding:14px 12px 0;font-family:<?php echo esc_attr( $font ); ?>;font-size:11px;line-height:16px;color:#9ca3af;">
+		You receive this report because <?php echo esc_html( $agency !== '' ? $agency : 'your web team' ); ?> looks after your website. Reply to this email with any questions.
 	</td>
 </tr></table>
 

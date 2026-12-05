@@ -765,10 +765,11 @@ final class WPWAF_Reports extends WPWAF_Module {
 		if ( $range !== '' ) {
 			$opts['range'] = $range;
 		}
-		if ( isset( $_POST['intro'] ) ) {
-			$opts['intro'] = sanitize_textarea_field( wp_unslash( (string) $_POST['intro'] ) );
+		$intro = self::input( 'intro' );
+		if ( is_scalar( $intro ) ) {
+			$opts['intro'] = sanitize_textarea_field( (string) $intro );
 		}
-		if ( isset( $_POST['recipients'] ) ) {
+		if ( self::input( 'recipients' ) !== null ) {
 			$opts['recipients'] = array_map( 'strval', self::post_json( 'recipients' ) );
 		}
 		return $opts;

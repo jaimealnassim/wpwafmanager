@@ -9,11 +9,34 @@ class WPWAF_Admin {
 	 * Hook suffixes WordPress returned when the plugin's screens were
 	 * registered. WordPress builds submenu hook names from the translated
 	 * parent menu title ("waf-manager_page_..."), so they are recorded here
-	 * rather than guessed from the slugs.
+	 * rather than guessed from the slugs. Hook suffix => menu slug.
 	 *
-	 * @var string[]
+	 * @var array<string,string>
 	 */
 	private static array $page_hooks = [];
+
+	/**
+	 * Script dependencies of each screen's script in assets/js/pages/, keyed by
+	 * screen. The WAF Rules screen ('main') loads assets/js/admin.js.
+	 */
+	private const PAGE_SCRIPTS = [
+		'main'            => [ 'wpwaf-icons' ],
+		'alerts'          => [ 'wpwaf-icons' ],
+		'bots'            => [ 'wpwaf-icons' ],
+		'dns'             => [ 'wpwaf-icons' ],
+		'email-routing'   => [ 'wpwaf-icons' ],
+		'ip-rules'        => [ 'wpwaf-icons', 'wpwaf-flags' ],
+		'page-rules'      => [ 'wpwaf-icons' ],
+		'reports'         => [ 'wpwaf-icons' ],
+		'security-events' => [ 'wpwaf-icons', 'wpwaf-flags' ],
+		'settings'        => [ 'wpwaf-icons' ],
+		'ssl-insights'    => [ 'wpwaf-icons' ],
+		'turnstile'       => [ 'wpwaf-icons' ],
+		'zone-controls'   => [ 'wpwaf-icons' ],
+		'zone-detail'     => [ 'wpwaf-icons', 'wpwaf-flags' ],
+		'zone-status'     => [ 'wpwaf-icons' ],
+		'zones'           => [ 'wpwaf-icons' ],
+	];
 
 	public static function init(): void {
 		$self = new self();
@@ -22,13 +45,16 @@ class WPWAF_Admin {
 		add_action( 'admin_enqueue_scripts', [ $self, 'enqueue_assets' ] );
 		add_filter( 'admin_body_class',      [ $self, 'body_class' ] );
 
-		// Hide plugin from Plugins screen for locked-out users.
-		if ( ! WPWAF_Access::current_user_can() ) {
-			add_filter( 'all_plugins', static function ( array $plugins ): array {
-				unset( $plugins['wpwafmanager/wpwafmanager.php'] );
+		// Hide the plugin from the Plugins screen for logged-in users who are not
+		// allowed to use it. WP-CLI and requests without a user (cron, update
+		// tools) still see it, so it can be updated and managed from there.
+		add_filter( 'all_plugins', static function ( array $plugins ): array {
+			if ( ( defined( 'WP_CLI' ) && WP_CLI ) || ! is_user_logged_in() || WPWAF_Access::current_user_can() ) {
 				return $plugins;
-			} );
-		}
+			}
+			unset( $plugins[ plugin_basename( WPWAF_DIR . 'wpwafmanager.php' ) ] );
+			return $plugins;
+		} );
 		// Dashboard widget - only show to users with access.
 		if ( WPWAF_Access::current_user_can() && WPWAF_Settings::get( 'dashboard_widget', true ) ) {
 			add_action( 'wp_dashboard_setup', [ $self, 'register_dashboard_widget' ] );
@@ -84,7 +110,7 @@ class WPWAF_Admin {
 			80
 		);
 		if ( is_string( $hook ) && $hook !== '' ) {
-			self::$page_hooks[] = $hook;
+			self::$page_hooks[ $hook ] = 'wpwafmanager';
 		}
 		foreach ( self::pages() as $slug => [ $title, $method, $hide_key ] ) {
 			if ( $hide_key !== '' && WPWAF_Settings::get( $hide_key, false ) ) {
@@ -92,20 +118,62 @@ class WPWAF_Admin {
 			}
 			$hook = add_submenu_page( 'wpwafmanager', $title, $title, $cap, $slug, [ $this, $method ] );
 			if ( is_string( $hook ) && $hook !== '' ) {
-				self::$page_hooks[] = $hook;
+				self::$page_hooks[ $hook ] = $slug;
 			}
 		}
 	}
 
 	/** Admin page hook suffixes that belong to this plugin. */
 	private static function plugin_page_hooks(): array {
-		return array_values( array_unique( self::$page_hooks ) );
+		return array_keys( self::$page_hooks );
+	}
+
+	/**
+	 * The view a plugin screen renders: 'main' for WAF Rules, the slug after
+	 * "wpwafmanager-" for the others, and 'zone-detail' when Zone Status is
+	 * opened for one zone. Empty for screens that are not the plugin's.
+	 */
+	private static function screen_view( string $hook ): string {
+		$slug = self::$page_hooks[ $hook ] ?? '';
+		if ( $slug === '' ) {
+			return '';
+		}
+		if ( $slug === 'wpwafmanager' ) {
+			return 'main';
+		}
+		$view = substr( $slug, strlen( 'wpwafmanager-' ) );
+		if ( $view === 'zone-status' && self::requested_zone_id() !== '' ) {
+			return 'zone-detail';
+		}
+		return $view;
+	}
+
+	/**
+	 * The zone the Zone Status screen was opened for (?zone=<32 hex>), or ''.
+	 * Read-only navigation: it only picks what to display, so no nonce applies.
+	 */
+	public static function requested_zone_id(): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view selection.
+		$zone_id = isset( $_GET['zone'] ) ? strtolower( sanitize_text_field( wp_unslash( $_GET['zone'] ) ) ) : '';
+		return preg_match( '/^[a-f0-9]{32}$/', $zone_id ) ? $zone_id : '';
+	}
+
+	/**
+	 * Enqueues a screen's script (registered in enqueue_assets()) and prints the
+	 * values it needs from PHP just before it, as JSON in window.<var_name>.
+	 * Views call it where their script belongs, so a screen that leaves its
+	 * script out (no account connected, say) does not load it.
+	 */
+	public static function page_script( string $page, array $data, string $var_name = 'wpwafPage' ): void {
+		$handle = 'wpwaf-page-' . $page;
+		wp_enqueue_script( $handle );
+		wp_add_inline_script( $handle, 'var ' . $var_name . ' = ' . wp_json_encode( $data ) . ';', 'before' );
 	}
 
 	/**
 	 * Tag plugin pages with a body class. The shared layout and responsive
 	 * stylesheets scope their selectors to it so they take precedence over each
-	 * page's inline <style> block, which prints later in the document.
+	 * screen's own stylesheet, which loads after them.
 	 */
 	public function body_class( string $classes ): string {
 		$hook = $GLOBALS['hook_suffix'] ?? '';
@@ -116,9 +184,14 @@ class WPWAF_Admin {
 	}
 
 	public function enqueue_assets( string $hook ): void {
+		if ( $hook === 'index.php' && WPWAF_Access::current_user_can() && WPWAF_Settings::get( 'dashboard_widget', true ) ) {
+			wp_enqueue_style( 'wpwaf-dashboard-widget', WPWAF_URL . 'assets/css/dashboard-widget.css', [], WPWAF_VERSION );
+		}
+
 		// Only enqueue on this plugin's pages.
 		if ( ! in_array( $hook, self::plugin_page_hooks(), true ) ) return;
 		if ( ! current_user_can( WPWAF_Settings::required_capability() ) ) return;
+		$view = self::screen_view( $hook );
 
 		wp_enqueue_style(
 			'wpwaf-layout',
@@ -142,13 +215,30 @@ class WPWAF_Admin {
 			true  // load in footer
 		);
 
-		// Icon helpers for the inline page scripts (emoji are replaced by SVG icons).
-		add_action( 'admin_head', [ 'WPWAF_Icons', 'print_script' ] );
+		// Each screen's own stylesheet loads after the shared ones, as its inline
+		// <style> block used to.
+		if ( $view === 'main' ) {
+			wp_enqueue_style( 'wpwaf-admin', WPWAF_URL . 'assets/css/admin.css', [ 'wpwaf-layout', 'wpwaf-mobile' ], WPWAF_VERSION );
+			wp_enqueue_style( 'wpwaf-page-main', WPWAF_URL . 'assets/css/pages/main.css', [ 'wpwaf-admin' ], WPWAF_VERSION );
+		} elseif ( $view !== '' && is_readable( WPWAF_DIR . 'assets/css/pages/' . $view . '.css' ) ) {
+			wp_enqueue_style( 'wpwaf-page-' . $view, WPWAF_URL . 'assets/css/pages/' . $view . '.css', [ 'wpwaf-layout', 'wpwaf-mobile' ], WPWAF_VERSION );
+		}
 
-		// Viewport meta - WordPress admin doesn't set this; needed for mobile scaling.
-		add_action( 'admin_head', static function (): void {
-			echo '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">' . "\n";
-		} );
+		// Icon (SVG) and flag helpers used by the screen scripts.
+		WPWAF_Icons::register_script();
+		wp_enqueue_script( 'wpwaf-icons' );
+		WPWAF_Flags::register_script();
+
+		// Screen scripts load in the footer; the view enqueues its own with
+		// WPWAF_Admin::page_script() and passes it the values it needs.
+		if ( isset( self::PAGE_SCRIPTS[ $view ] ) ) {
+			$src = $view === 'main' ? 'assets/js/admin.js' : 'assets/js/pages/' . $view . '.js';
+			wp_register_script( 'wpwaf-page-' . $view, WPWAF_URL . $src, self::PAGE_SCRIPTS[ $view ], WPWAF_VERSION, true );
+		}
+
+		// WordPress prints the admin viewport meta; add viewport-fit=cover so the
+		// screens can use the safe areas on phones with a notch.
+		add_filter( 'admin_viewport_meta', static fn(): string => 'width=device-width, initial-scale=1, viewport-fit=cover' );
 	}
 
 	public function render_page(): void {
@@ -200,7 +290,8 @@ class WPWAF_Admin {
 	public function register_dashboard_widget(): void {
 		wp_add_dashboard_widget(
 			'wpwaf_dashboard_widget',
-			WPWAF_Icons::text( 'shield', 'WP WAF Manager' ),
+			// One wrapper: the widget heading is a flex row that would push the icon and the text apart.
+			'<span class="wpwaf-dw-title">' . WPWAF_Icons::text( 'shield', 'WP WAF Manager' ) . '</span>',
 			[ $this, 'render_dashboard_widget' ]
 		);
 	}
@@ -210,21 +301,10 @@ class WPWAF_Admin {
 		$cache  = WPWAF_Zone_Status::get_cache();
 		$next   = WPWAF_Zone_Status::get_next_sync();
 		?>
-		<style>
-		.wpwaf-dw{font-size:13px;}
-		.wpwaf-dw-row{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f0f0f0;}
-		.wpwaf-dw-row:last-child{border:none;}
-		.wpwaf-dw-label{color:#666;}
-		.wpwaf-dw-val{font-weight:600;color:#1a1a2e;}
-		.wpwaf-dw-ok{color:#059669;}.wpwaf-dw-off{color:#6b7280;}
-		.wpwaf-dw-links{margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;}
-		.wpwaf-dw-links a{font-size:12px;font-weight:600;text-decoration:none;color:#FF6A00;}
-		.wpwaf-dw-links a:hover{text-decoration:underline;}
-		</style>
 		<div class="wpwaf-dw">
 		<?php if ( ! $active ) : ?>
 			<p style="color:#92400e;background:#fff8f5;padding:8px 12px;border-radius:6px;margin:0;">
-				<?php echo WPWAF_Icons::svg( 'alert' ); ?> No account connected. <a href="<?php echo esc_url( admin_url( 'admin.php?page=wpwafmanager' ) ); ?>">Add credentials →</a>
+				<?php WPWAF_Icons::e_svg( 'alert' ); ?> No account connected. <a href="<?php echo esc_url( admin_url( 'admin.php?page=wpwafmanager' ) ); ?>">Add credentials →</a>
 			</p>
 		<?php else :
 			$zone_count  = count( $cache );
@@ -242,7 +322,7 @@ class WPWAF_Admin {
 			</div>
 			<div class="wpwaf-dw-row">
 				<span class="wpwaf-dw-label">Auto-sync</span>
-				<span class="wpwaf-dw-val <?php echo $auto_sync ? 'wpwaf-dw-ok' : 'wpwaf-dw-off'; ?>"><?php echo $auto_sync ? WPWAF_Icons::text( 'check', 'On' ) : 'Off'; ?></span>
+				<span class="wpwaf-dw-val <?php echo $auto_sync ? 'wpwaf-dw-ok' : 'wpwaf-dw-off'; ?>"><?php if ( $auto_sync ) { WPWAF_Icons::e_text( 'check', 'On' ); } else { echo 'Off'; } ?></span>
 			</div>
 			<div class="wpwaf-dw-row">
 				<span class="wpwaf-dw-label">Last sync</span>
@@ -290,10 +370,11 @@ class WPWAF_Admin {
 		$next_sync = WPWAF_Zone_Status::get_next_sync();
 
 		// ?zone=<id> opens the detail view for one zone.
-		$zone_id = isset( $_GET['zone'] ) ? strtolower( sanitize_text_field( wp_unslash( (string) $_GET['zone'] ) ) ) : '';
-		if ( preg_match( '/^[a-f0-9]{32}$/', $zone_id ) ) {
+		$zone_id = self::requested_zone_id();
+		if ( $zone_id !== '' ) {
 			$zone     = is_array( $cache[ $zone_id ]['zone'] ?? null ) ? $cache[ $zone_id ]['zone'] : [ 'id' => $zone_id, 'name' => '', 'plan' => '' ];
-			$range    = isset( $_GET['range'] ) ? sanitize_key( wp_unslash( (string) $_GET['range'] ) ) : '7d';
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only view selection.
+			$range    = isset( $_GET['range'] ) ? sanitize_key( wp_unslash( $_GET['range'] ) ) : '7d';
 			$range    = isset( WPWAF_Analytics::RANGES[ $range ] ) ? $range : '7d';
 			$nonce    = wp_create_nonce( 'wpwaf_nonce' );
 			$ajax_url = admin_url( 'admin-ajax.php' );

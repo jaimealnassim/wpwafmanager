@@ -42,6 +42,14 @@ class WPWAF_Settings {
 			'hide_turnstile'        => false,
 			'hide_page_rules'       => false,
 			'keep_data_on_uninstall' => true,
+
+			// Abilities for AI tools and MCP (WordPress Abilities API):
+			// 'all' = read and change, 'read' = read only, 'off' = none.
+			'abilities'             => 'all',
+
+			// Rule check: check every site daily and email when one needs a deploy.
+			'rule_check_daily'      => false,
+			'rule_check_email'      => '', // Empty = the site's admin email.
 		];
 	}
 
@@ -84,7 +92,8 @@ class WPWAF_Settings {
 		$s = [
 			'admin_bar_enabled'    => (bool) ( $raw['admin_bar_enabled']    ?? true ),
 			'admin_bar_zone_id'    => sanitize_text_field( $raw['admin_bar_zone_id']   ?? '' ),
-			'admin_bar_zone_name'  => sanitize_text_field( $raw['admin_bar_zone_name'] ?? '' ),
+			// A name only goes with a zone; without one the admin bar shows "Purge CF Cache".
+			'admin_bar_zone_name'  => sanitize_text_field( (string) ( $raw['admin_bar_zone_id'] ?? '' ) ) !== '' ? sanitize_text_field( $raw['admin_bar_zone_name'] ?? '' ) : '',
 			'admin_bar_purge_all'  => (bool) ( $raw['admin_bar_purge_all']  ?? true ),
 			'analytics_auto_sync'  => (bool) ( $raw['analytics_auto_sync']  ?? false ),
 			'analytics_interval'   => max( 300, (int) ( $raw['analytics_interval'] ?? 3600 ) ),
@@ -102,6 +111,9 @@ class WPWAF_Settings {
 			'hide_turnstile'        => (bool) ( $raw['hide_turnstile']        ?? false ),
 			'hide_page_rules'       => (bool) ( $raw['hide_page_rules']       ?? false ),
 			'keep_data_on_uninstall' => (bool) ( $raw['keep_data_on_uninstall'] ?? true ),
+			'abilities'             => in_array( $raw['abilities'] ?? '', [ 'all', 'read', 'off' ], true ) ? (string) $raw['abilities'] : 'all',
+			'rule_check_daily'      => (bool) ( $raw['rule_check_daily'] ?? false ),
+			'rule_check_email'      => is_email( trim( (string) ( $raw['rule_check_email'] ?? '' ) ) ) ? sanitize_email( trim( (string) $raw['rule_check_email'] ) ) : '',
 		];
 		update_option( self::OPTION, $s, false );
 		self::$cache = null;

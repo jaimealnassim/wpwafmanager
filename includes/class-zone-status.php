@@ -113,6 +113,49 @@ class WPWAF_Zone_Status {
 		return [ 'success' => true, 'zones' => count( $cache ) ];
 	}
 
+	/** Bytes as "1.2 GB", "3.4 MB", "5.6 KB" or "78 B". */
+	public static function format_bytes( int $b ): string {
+		if ( $b >= 1073741824 ) return round( $b / 1073741824, 1 ) . ' GB';
+		if ( $b >= 1048576 )    return round( $b / 1048576, 1 ) . ' MB';
+		if ( $b >= 1024 )       return round( $b / 1024, 1 ) . ' KB';
+		return $b . ' B';
+	}
+
+	/** A count as "1.2M", "3.4K" or the number. */
+	public static function format_number( int $n ): string {
+		if ( $n >= 1000000 ) return round( $n / 1000000, 1 ) . 'M';
+		if ( $n >= 1000 )    return round( $n / 1000, 1 ) . 'K';
+		return (string) $n;
+	}
+
+	/**
+	 * Small inline SVG bar chart of daily requests for a zone card (no axis;
+	 * the card's numbers carry the values). Empty when there is nothing to draw.
+	 * Print it with wp_kses( $svg, WPWAF_Icons::allowed_html() ).
+	 */
+	public static function sparkline( array $series ): string {
+		$vals = array_map( static fn( $r ) => (int) ( $r['requests'] ?? 0 ), $series );
+		$n    = count( $vals );
+		if ( $n < 2 || max( $vals ) <= 0 ) {
+			return '';
+		}
+		$w   = 240;
+		$h   = 36;
+		$gap = 2;
+		$bw  = ( $w - $gap * ( $n - 1 ) ) / $n;
+		$max = max( $vals );
+		$out = '';
+		foreach ( $vals as $i => $v ) {
+			$bh   = max( 1, round( $v / $max * $h, 1 ) );
+			$x    = round( $i * ( $bw + $gap ), 1 );
+			$last = $i === $n - 1;
+			$out .= '<rect x="' . $x . '" y="' . ( $h - $bh ) . '" width="' . round( $bw, 1 ) . '" height="' . $bh . '" rx="1.5" fill="' . ( $last ? '#2a78d6' : '#b7d3f6' ) . '"/>';
+		}
+		$first = (string) ( $series[0]['date'] ?? '' );
+		$lastd = (string) ( $series[ $n - 1 ]['date'] ?? '' );
+		return '<svg class="cfwaf-zs-spark" viewBox="0 0 ' . $w . ' ' . $h . '" preserveAspectRatio="none" role="img" aria-label="' . esc_attr( 'Daily requests ' . $first . ' to ' . $lastd ) . '">' . $out . '</svg>';
+	}
+
 	public static function get_cache(): array {
 		return (array) get_option( self::OPT_CACHE, [] );
 	}

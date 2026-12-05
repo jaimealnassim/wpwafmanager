@@ -27,8 +27,6 @@ final class WPWAF_Flags {
 		'uy', 'uz', 'va', 'vc', 've', 'vg', 'vi', 'vn', 'vu', 'wf', 'ws', 'ye', 'yt', 'za', 'zm', 'zw'
 	];
 
-	private static bool $printed = false;
-
 	/** True when a flag image exists for the two-letter code. */
 	public static function has( string $code ): bool {
 		return in_array( strtolower( $code ), self::CODES, true );
@@ -53,34 +51,31 @@ final class WPWAF_Flags {
 		);
 	}
 
-	/**
-	 * Prints window.wpwafFlag( code, spacer ) once per page for the screens that
-	 * build country rows in JavaScript. It returns the flag <img> HTML, or, when
-	 * there is no flag (Tor, unknown), an empty spacer if spacer is true so rows
-	 * stay aligned, else an empty string.
-	 */
-	public static function print_script(): void {
-		if ( self::$printed ) return;
-		self::$printed = true;
-		$config = wp_json_encode( [
-			'base'  => WPWAF_URL . 'assets/flags/',
-			'codes' => self::CODES,
-		] );
-		?>
-<script id="wpwaf-flags">
-(function(){
-	var c = <?php echo $config; // JSON from wp_json_encode. ?>;
-	var set = {};
-	c.codes.forEach(function(k){ set[k] = true; });
-	window.wpwafFlag = function(code, spacer){
-		var k = String(code || '').toLowerCase();
-		if (/^[a-z]{2}$/.test(k) && set[k]) {
-			return '<img class="wpwaf-flag" src="' + c.base + k + '.png" alt="" width="20" height="15" loading="lazy" decoding="async">';
-		}
-		return spacer ? '<span class="wpwaf-flag wpwaf-flag--none" aria-hidden="true"></span>' : '';
-	};
-})();
-</script>
-		<?php
+	/** Prints img(): every value in it is escaped. */
+	public static function e_img( string $code ): void {
+		echo wp_kses( self::img( $code ), self::allowed_html() );
+	}
+
+	/** Tags and attributes of img(), for wp_kses(). */
+	public static function allowed_html(): array {
+		return [
+			'img' => array_fill_keys( [ 'class', 'src', 'alt', 'width', 'height', 'loading', 'decoding' ], true ),
+		];
+	}
+
+	/** Registers the 'wpwaf-flags' script (window.wpwafFlag) with the flag list. */
+	public static function register_script(): void {
+		if ( wp_script_is( 'wpwaf-flags', 'registered' ) ) return;
+		wp_register_script( 'wpwaf-flags', WPWAF_URL . 'assets/js/flags.js', [], WPWAF_VERSION, true );
+		wp_add_inline_script(
+			'wpwaf-flags',
+			'var wpwafFlagConfig = ' . wp_json_encode(
+				[
+					'base'  => WPWAF_URL . 'assets/flags/',
+					'codes' => self::CODES,
+				]
+			) . ';',
+			'before'
+		);
 	}
 }

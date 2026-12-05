@@ -60,7 +60,9 @@ function ago(ts){
 	return Math.floor(s / 86400) + ' d ago';
 }
 function words(s){ return String(s || '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim(); }
-function cap(s){ s = words(s); return s.charAt(0).toUpperCase() + s.slice(1); }
+// Acronyms keep their capitals: "ssl mode flexible" reads as "SSL mode flexible".
+const ACRONYMS = /\b(ssl|tls|dns|dnssec|spf|dkim|dmarc|https?|ip|ipv4|ipv6|waf|ddos|api|cname|mx|txt|caa|hsts|url|cdn)\b/gi;
+function cap(s){ s = words(s).replace(ACRONYMS, a => a.toUpperCase()); return s.charAt(0).toUpperCase() + s.slice(1); }
 
 // ── Tabs ─────────────────────────────────────────────────────────────────
 let insightsStarted = false;

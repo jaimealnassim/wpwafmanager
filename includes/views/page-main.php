@@ -1,14 +1,6 @@
-<?php declare( strict_types=1 ); defined( 'ABSPATH' ) || exit; ?>
-<style>
-<?php echo file_get_contents( WPWAF_DIR . 'assets/css/admin.css' ); ?>
-/* details/summary reset */
-.cfwaf-wrap details > summary { list-style: none; }
-.cfwaf-wrap details > summary::-webkit-details-marker { display: none; }
-.cfwaf-header-meta { display: flex; flex-direction: column; gap: 2px; text-align: right; }
-.cfwaf-header-meta-updated { font-size: 11px; color: #6b7280; }
-.cfwaf-header-meta-updated a { color: #9ca3af; text-decoration: none; }
-.cfwaf-header-meta-updated a:hover { color: #fff; text-decoration: underline; }
-</style>
+<?php declare( strict_types=1 ); defined( 'ABSPATH' ) || exit;
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Included from a class method, so these variables are local to it, not globals.
+?>
 <div class="cfwaf-wrap" id="cfwaf-app">
 
 	<!-- Header -->
@@ -17,7 +9,7 @@
 			<a href="https://www.wpwafmanager.com" target="_blank" rel="noopener" class="cfwaf-logo" style="text-decoration:none;">
 				<span class="dashicons dashicons-shield"></span>
 				<div>
-					<h1>WP WAF Manager <span style="font-size:12px;font-weight:500;color:#9ca3af;letter-spacing:.3px;">v<?php echo WPWAF_VERSION; ?></span></h1>
+					<h1>WP WAF Manager <span style="font-size:12px;font-weight:500;color:#9ca3af;letter-spacing:.3px;">v<?php echo esc_html( WPWAF_VERSION ); ?></span></h1>
 					<p>Visual WAF Rule Builder &amp; One-Click Deployer</p>
 				</div>
 			</a>
@@ -49,14 +41,14 @@
 						<?php foreach ( $accounts as $acc ) :
 							$is_active    = ( $acc['id'] === $active_id );
 							$is_constant  = ! empty( $acc['_constant'] );
-							$acc_label    = esc_html( $acc['label'] ?? 'Unnamed Account' );
+							$acc_label    = (string) ( $acc['label'] ?? 'Unnamed Account' );
 							$acc_method   = $acc['auth_method'] === 'key' ? 'Email + Key' : 'API Token';
 							$acc_expires  = (int) ( $acc['expires_at'] ?? 0 );
-							$acc_meta     = $acc_method . ( $is_constant ? ' · Defined in wp-config.php' : ( $acc_expires > 0 ? ' · Expires ' . date( 'M j', $acc_expires ) : ' · Saved forever' ) );
+							$acc_meta     = $acc_method . ( $is_constant ? ' · Defined in wp-config.php' : ( $acc_expires > 0 ? ' · Expires ' . wp_date( 'M j', $acc_expires ) : ' · Saved forever' ) );
 						?>
 						<div class="cfwaf-account-item<?php echo $is_active ? ' active-account' : ''; ?>" data-account-id="<?php echo esc_attr( $acc['id'] ); ?>">
 							<div>
-								<div class="cfwaf-account-item-name" id="cfwaf-acct-label-<?php echo esc_attr( $acc['id'] ); ?>"><?php echo $acc_label; ?></div>
+								<div class="cfwaf-account-item-name" id="cfwaf-acct-label-<?php echo esc_attr( $acc['id'] ); ?>"><?php echo esc_html( $acc_label ); ?></div>
 								<div class="cfwaf-account-item-meta"><?php echo esc_html( $acc_meta ); ?></div>
 							</div>
 							<span class="cfwaf-account-badge<?php echo $is_active ? ' active' : ''; ?>"><?php echo $is_active ? 'Active' : 'Inactive'; ?></span>
@@ -198,6 +190,7 @@
 			<button class="cfwaf-tab" data-tab="expressions" role="tab" aria-selected="false"><span class="dashicons dashicons-editor-code"></span> Expressions</button>
 			<button class="cfwaf-tab" data-tab="details" role="tab" aria-selected="false"><span class="dashicons dashicons-info-outline"></span> Details</button>
 			<button class="cfwaf-tab" data-tab="zones" role="tab" aria-selected="false"><span class="dashicons dashicons-admin-site"></span> Zone Rules</button>
+			<button class="cfwaf-tab" data-tab="history" role="tab" aria-selected="false"><span class="dashicons dashicons-backup"></span> History</button>
 		</div>
 		<div class="cfwaf-swipe-dots" id="cfwaf-main-dots"></div>
 
@@ -223,7 +216,7 @@
 			if ( is_array( $moved_agents ) && $moved_agents ) : ?>
 			<div class="cfwaf-notice cfwaf-notice-info cfwaf-rules-moved" id="cfwaf-rules-moved">
 				<p><strong>WAF rules updated to the October 2026 ruleset.</strong> Rule 1 no longer allows services by user agent, because a user agent is easy to fake. Services Cloudflare verifies are covered by &ldquo;Allow every Cloudflare verified bot&rdquo;, and services with a published IP list now have their own switch.</p>
-				<p>So nothing stops working, these user agents were moved to <strong>Custom User Agents to Allow</strong> in your saved profiles: <?php echo implode( ', ', array_map( static fn( $ua ) => '<code>' . esc_html( (string) $ua ) . '</code>', $moved_agents ) ); ?>. Remove any you don&rsquo;t need, and add those services&rsquo; server IPs under <strong>Your server IPs</strong> instead where you can. Deploy again to apply the new rules.</p>
+				<p>So nothing stops working, these user agents were moved to <strong>Custom User Agents to Allow</strong> in your saved profiles: <?php echo wp_kses( implode( ', ', array_map( static fn( $ua ) => '<code>' . esc_html( (string) $ua ) . '</code>', $moved_agents ) ), [ 'code' => [] ] ); ?>. Remove any you don&rsquo;t need, and add those services&rsquo; server IPs under <strong>Your server IPs</strong> instead where you can. Deploy again to apply the new rules.</p>
 				<button type="button" class="cfwaf-btn cfwaf-btn-sm" id="cfwaf-rules-moved-dismiss">Got it</button>
 			</div>
 			<?php endif; ?>
@@ -374,7 +367,7 @@
 						<p class="cfwaf-hint">Add one Cloudflare expression per entry. Each is added to Rule 1 as an OR condition. Leave out the leading <code>or</code>; parentheses are added automatically.</p>
 						<div id="cfwaf-expressions-list" class="cfwaf-expr-list"></div>
 						<button type="button" id="cfwaf-expr-add" class="cfwaf-btn cfwaf-btn-sm" style="margin-top:6px;">+ Add Expression</button>
-						<p class="cfwaf-warn-text" style="margin-top:8px;"><?php echo WPWAF_Icons::svg( 'alert' ); ?> Expressions must be valid <a href="https://developers.cloudflare.com/ruleset-engine/rules-language/" target="_blank" rel="noopener">Cloudflare rules language</a> syntax. An invalid expression makes the deploy fail for that zone.</p>
+						<p class="cfwaf-warn-text" style="margin-top:8px;"><?php WPWAF_Icons::e_svg( 'alert' ); ?> Expressions must be valid <a href="https://developers.cloudflare.com/ruleset-engine/rules-language/" target="_blank" rel="noopener">Cloudflare rules language</a> syntax. An invalid expression makes the deploy fail for that zone.</p>
 					</div>
 
 					<div class="cfwaf-notice cfwaf-notice-api-skip">
@@ -621,218 +614,218 @@
 					<label class="cfwaf-check-label cfwaf-select-all-label" style="width:auto;padding:7px 14px;margin:0;">
 						<input type="checkbox" id="cfwaf-country-select-all"> <strong>Select All</strong>
 					</label>
-					<button type="button" class="cfwaf-btn cfwaf-btn-ghost-dark" id="cfwaf-country-clear-all" style="padding:6px 14px;font-size:12px;"><?php echo WPWAF_Icons::svg( 'x' ); ?> Clear All</button>
+					<button type="button" class="cfwaf-btn cfwaf-btn-ghost-dark" id="cfwaf-country-clear-all" style="padding:6px 14px;font-size:12px;"><?php WPWAF_Icons::e_svg( 'x' ); ?> Clear All</button>
 					<input type="search" id="cfwaf-country-search" class="cfwaf-input cfwaf-search-input" placeholder="Search countries&hellip;" style="max-width:220px;">
 					<span style="margin-left:auto;font-size:12px;font-weight:600;color:#6b7280;" id="cfwaf-country-count">0 selected</span>
 				</div>
 
 				<div class="cfwaf-country-regions">
 					<span class="cfwaf-country-regions-label">Quick Pick:</span>
-					<button type="button" class="cfwaf-region-btn" data-region="north-america"><?php echo WPWAF_Icons::region( 'north-america' ); ?> North America</button>
-					<button type="button" class="cfwaf-region-btn" data-region="europe"><?php echo WPWAF_Icons::region( 'europe' ); ?> Europe</button>
-					<button type="button" class="cfwaf-region-btn" data-region="asia"><?php echo WPWAF_Icons::region( 'asia' ); ?> Asia</button>
-					<button type="button" class="cfwaf-region-btn" data-region="oceania"><?php echo WPWAF_Icons::region( 'oceania' ); ?> Oceania</button>
-					<button type="button" class="cfwaf-region-btn" data-region="latin-america"><?php echo WPWAF_Icons::region( 'latin-america' ); ?> Latin America</button>
-					<button type="button" class="cfwaf-region-btn" data-region="mena"><?php echo WPWAF_Icons::region( 'mena' ); ?> MENA</button>
-					<button type="button" class="cfwaf-region-btn" data-region="gcc"><?php echo WPWAF_Icons::region( 'gcc' ); ?> GCC</button>
-					<button type="button" class="cfwaf-region-btn" data-region="africa"><?php echo WPWAF_Icons::region( 'africa' ); ?> Africa</button>
+					<button type="button" class="cfwaf-region-btn" data-region="north-america"><?php WPWAF_Icons::e_region( 'north-america' ); ?> North America</button>
+					<button type="button" class="cfwaf-region-btn" data-region="europe"><?php WPWAF_Icons::e_region( 'europe' ); ?> Europe</button>
+					<button type="button" class="cfwaf-region-btn" data-region="asia"><?php WPWAF_Icons::e_region( 'asia' ); ?> Asia</button>
+					<button type="button" class="cfwaf-region-btn" data-region="oceania"><?php WPWAF_Icons::e_region( 'oceania' ); ?> Oceania</button>
+					<button type="button" class="cfwaf-region-btn" data-region="latin-america"><?php WPWAF_Icons::e_region( 'latin-america' ); ?> Latin America</button>
+					<button type="button" class="cfwaf-region-btn" data-region="mena"><?php WPWAF_Icons::e_region( 'mena' ); ?> MENA</button>
+					<button type="button" class="cfwaf-region-btn" data-region="gcc"><?php WPWAF_Icons::e_region( 'gcc' ); ?> GCC</button>
+					<button type="button" class="cfwaf-region-btn" data-region="africa"><?php WPWAF_Icons::e_region( 'africa' ); ?> Africa</button>
 				</div>
 
 				<div class="cfwaf-zones-grid" id="cfwaf-country-grid" style="max-height:420px;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));margin-top:12px;">
-					<div class="cfwaf-zone-item" data-cc="AF"><input type="checkbox" class="cfwaf-country-check" value="AF"><?php echo WPWAF_Flags::img( 'AF' ); ?><div><div class="cfwaf-zone-name">Afghanistan</div><div class="cfwaf-zone-plan">AF</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="AL"><input type="checkbox" class="cfwaf-country-check" value="AL"><?php echo WPWAF_Flags::img( 'AL' ); ?><div><div class="cfwaf-zone-name">Albania</div><div class="cfwaf-zone-plan">AL</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="DZ"><input type="checkbox" class="cfwaf-country-check" value="DZ"><?php echo WPWAF_Flags::img( 'DZ' ); ?><div><div class="cfwaf-zone-name">Algeria</div><div class="cfwaf-zone-plan">DZ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="AD"><input type="checkbox" class="cfwaf-country-check" value="AD"><?php echo WPWAF_Flags::img( 'AD' ); ?><div><div class="cfwaf-zone-name">Andorra</div><div class="cfwaf-zone-plan">AD</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="AO"><input type="checkbox" class="cfwaf-country-check" value="AO"><?php echo WPWAF_Flags::img( 'AO' ); ?><div><div class="cfwaf-zone-name">Angola</div><div class="cfwaf-zone-plan">AO</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="AG"><input type="checkbox" class="cfwaf-country-check" value="AG"><?php echo WPWAF_Flags::img( 'AG' ); ?><div><div class="cfwaf-zone-name">Antigua &amp; Barbuda</div><div class="cfwaf-zone-plan">AG</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="AR"><input type="checkbox" class="cfwaf-country-check" value="AR"><?php echo WPWAF_Flags::img( 'AR' ); ?><div><div class="cfwaf-zone-name">Argentina</div><div class="cfwaf-zone-plan">AR</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="AM"><input type="checkbox" class="cfwaf-country-check" value="AM"><?php echo WPWAF_Flags::img( 'AM' ); ?><div><div class="cfwaf-zone-name">Armenia</div><div class="cfwaf-zone-plan">AM</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="AU"><input type="checkbox" class="cfwaf-country-check" value="AU"><?php echo WPWAF_Flags::img( 'AU' ); ?><div><div class="cfwaf-zone-name">Australia</div><div class="cfwaf-zone-plan">AU</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="AT"><input type="checkbox" class="cfwaf-country-check" value="AT"><?php echo WPWAF_Flags::img( 'AT' ); ?><div><div class="cfwaf-zone-name">Austria</div><div class="cfwaf-zone-plan">AT</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="AZ"><input type="checkbox" class="cfwaf-country-check" value="AZ"><?php echo WPWAF_Flags::img( 'AZ' ); ?><div><div class="cfwaf-zone-name">Azerbaijan</div><div class="cfwaf-zone-plan">AZ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BS"><input type="checkbox" class="cfwaf-country-check" value="BS"><?php echo WPWAF_Flags::img( 'BS' ); ?><div><div class="cfwaf-zone-name">Bahamas</div><div class="cfwaf-zone-plan">BS</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BH"><input type="checkbox" class="cfwaf-country-check" value="BH"><?php echo WPWAF_Flags::img( 'BH' ); ?><div><div class="cfwaf-zone-name">Bahrain</div><div class="cfwaf-zone-plan">BH</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BD"><input type="checkbox" class="cfwaf-country-check" value="BD"><?php echo WPWAF_Flags::img( 'BD' ); ?><div><div class="cfwaf-zone-name">Bangladesh</div><div class="cfwaf-zone-plan">BD</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BB"><input type="checkbox" class="cfwaf-country-check" value="BB"><?php echo WPWAF_Flags::img( 'BB' ); ?><div><div class="cfwaf-zone-name">Barbados</div><div class="cfwaf-zone-plan">BB</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BY"><input type="checkbox" class="cfwaf-country-check" value="BY"><?php echo WPWAF_Flags::img( 'BY' ); ?><div><div class="cfwaf-zone-name">Belarus</div><div class="cfwaf-zone-plan">BY</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BE"><input type="checkbox" class="cfwaf-country-check" value="BE"><?php echo WPWAF_Flags::img( 'BE' ); ?><div><div class="cfwaf-zone-name">Belgium</div><div class="cfwaf-zone-plan">BE</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BZ"><input type="checkbox" class="cfwaf-country-check" value="BZ"><?php echo WPWAF_Flags::img( 'BZ' ); ?><div><div class="cfwaf-zone-name">Belize</div><div class="cfwaf-zone-plan">BZ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BJ"><input type="checkbox" class="cfwaf-country-check" value="BJ"><?php echo WPWAF_Flags::img( 'BJ' ); ?><div><div class="cfwaf-zone-name">Benin</div><div class="cfwaf-zone-plan">BJ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BT"><input type="checkbox" class="cfwaf-country-check" value="BT"><?php echo WPWAF_Flags::img( 'BT' ); ?><div><div class="cfwaf-zone-name">Bhutan</div><div class="cfwaf-zone-plan">BT</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BO"><input type="checkbox" class="cfwaf-country-check" value="BO"><?php echo WPWAF_Flags::img( 'BO' ); ?><div><div class="cfwaf-zone-name">Bolivia</div><div class="cfwaf-zone-plan">BO</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BA"><input type="checkbox" class="cfwaf-country-check" value="BA"><?php echo WPWAF_Flags::img( 'BA' ); ?><div><div class="cfwaf-zone-name">Bosnia &amp; Herzegovina</div><div class="cfwaf-zone-plan">BA</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BW"><input type="checkbox" class="cfwaf-country-check" value="BW"><?php echo WPWAF_Flags::img( 'BW' ); ?><div><div class="cfwaf-zone-name">Botswana</div><div class="cfwaf-zone-plan">BW</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BR"><input type="checkbox" class="cfwaf-country-check" value="BR"><?php echo WPWAF_Flags::img( 'BR' ); ?><div><div class="cfwaf-zone-name">Brazil</div><div class="cfwaf-zone-plan">BR</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BN"><input type="checkbox" class="cfwaf-country-check" value="BN"><?php echo WPWAF_Flags::img( 'BN' ); ?><div><div class="cfwaf-zone-name">Brunei</div><div class="cfwaf-zone-plan">BN</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BG"><input type="checkbox" class="cfwaf-country-check" value="BG"><?php echo WPWAF_Flags::img( 'BG' ); ?><div><div class="cfwaf-zone-name">Bulgaria</div><div class="cfwaf-zone-plan">BG</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BF"><input type="checkbox" class="cfwaf-country-check" value="BF"><?php echo WPWAF_Flags::img( 'BF' ); ?><div><div class="cfwaf-zone-name">Burkina Faso</div><div class="cfwaf-zone-plan">BF</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="BI"><input type="checkbox" class="cfwaf-country-check" value="BI"><?php echo WPWAF_Flags::img( 'BI' ); ?><div><div class="cfwaf-zone-name">Burundi</div><div class="cfwaf-zone-plan">BI</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="CV"><input type="checkbox" class="cfwaf-country-check" value="CV"><?php echo WPWAF_Flags::img( 'CV' ); ?><div><div class="cfwaf-zone-name">Cabo Verde</div><div class="cfwaf-zone-plan">CV</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="KH"><input type="checkbox" class="cfwaf-country-check" value="KH"><?php echo WPWAF_Flags::img( 'KH' ); ?><div><div class="cfwaf-zone-name">Cambodia</div><div class="cfwaf-zone-plan">KH</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="CM"><input type="checkbox" class="cfwaf-country-check" value="CM"><?php echo WPWAF_Flags::img( 'CM' ); ?><div><div class="cfwaf-zone-name">Cameroon</div><div class="cfwaf-zone-plan">CM</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="CA"><input type="checkbox" class="cfwaf-country-check" value="CA"><?php echo WPWAF_Flags::img( 'CA' ); ?><div><div class="cfwaf-zone-name">Canada</div><div class="cfwaf-zone-plan">CA</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="CF"><input type="checkbox" class="cfwaf-country-check" value="CF"><?php echo WPWAF_Flags::img( 'CF' ); ?><div><div class="cfwaf-zone-name">Central African Rep.</div><div class="cfwaf-zone-plan">CF</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="TD"><input type="checkbox" class="cfwaf-country-check" value="TD"><?php echo WPWAF_Flags::img( 'TD' ); ?><div><div class="cfwaf-zone-name">Chad</div><div class="cfwaf-zone-plan">TD</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="CL"><input type="checkbox" class="cfwaf-country-check" value="CL"><?php echo WPWAF_Flags::img( 'CL' ); ?><div><div class="cfwaf-zone-name">Chile</div><div class="cfwaf-zone-plan">CL</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="CN"><input type="checkbox" class="cfwaf-country-check" value="CN"><?php echo WPWAF_Flags::img( 'CN' ); ?><div><div class="cfwaf-zone-name">China</div><div class="cfwaf-zone-plan">CN</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="CO"><input type="checkbox" class="cfwaf-country-check" value="CO"><?php echo WPWAF_Flags::img( 'CO' ); ?><div><div class="cfwaf-zone-name">Colombia</div><div class="cfwaf-zone-plan">CO</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="KM"><input type="checkbox" class="cfwaf-country-check" value="KM"><?php echo WPWAF_Flags::img( 'KM' ); ?><div><div class="cfwaf-zone-name">Comoros</div><div class="cfwaf-zone-plan">KM</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="CG"><input type="checkbox" class="cfwaf-country-check" value="CG"><?php echo WPWAF_Flags::img( 'CG' ); ?><div><div class="cfwaf-zone-name">Congo</div><div class="cfwaf-zone-plan">CG</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="CR"><input type="checkbox" class="cfwaf-country-check" value="CR"><?php echo WPWAF_Flags::img( 'CR' ); ?><div><div class="cfwaf-zone-name">Costa Rica</div><div class="cfwaf-zone-plan">CR</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="HR"><input type="checkbox" class="cfwaf-country-check" value="HR"><?php echo WPWAF_Flags::img( 'HR' ); ?><div><div class="cfwaf-zone-name">Croatia</div><div class="cfwaf-zone-plan">HR</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="CU"><input type="checkbox" class="cfwaf-country-check" value="CU"><?php echo WPWAF_Flags::img( 'CU' ); ?><div><div class="cfwaf-zone-name">Cuba</div><div class="cfwaf-zone-plan">CU</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="CY"><input type="checkbox" class="cfwaf-country-check" value="CY"><?php echo WPWAF_Flags::img( 'CY' ); ?><div><div class="cfwaf-zone-name">Cyprus</div><div class="cfwaf-zone-plan">CY</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="CZ"><input type="checkbox" class="cfwaf-country-check" value="CZ"><?php echo WPWAF_Flags::img( 'CZ' ); ?><div><div class="cfwaf-zone-name">Czech Republic</div><div class="cfwaf-zone-plan">CZ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="DK"><input type="checkbox" class="cfwaf-country-check" value="DK"><?php echo WPWAF_Flags::img( 'DK' ); ?><div><div class="cfwaf-zone-name">Denmark</div><div class="cfwaf-zone-plan">DK</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="DJ"><input type="checkbox" class="cfwaf-country-check" value="DJ"><?php echo WPWAF_Flags::img( 'DJ' ); ?><div><div class="cfwaf-zone-name">Djibouti</div><div class="cfwaf-zone-plan">DJ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="DM"><input type="checkbox" class="cfwaf-country-check" value="DM"><?php echo WPWAF_Flags::img( 'DM' ); ?><div><div class="cfwaf-zone-name">Dominica</div><div class="cfwaf-zone-plan">DM</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="DO"><input type="checkbox" class="cfwaf-country-check" value="DO"><?php echo WPWAF_Flags::img( 'DO' ); ?><div><div class="cfwaf-zone-name">Dominican Republic</div><div class="cfwaf-zone-plan">DO</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="EC"><input type="checkbox" class="cfwaf-country-check" value="EC"><?php echo WPWAF_Flags::img( 'EC' ); ?><div><div class="cfwaf-zone-name">Ecuador</div><div class="cfwaf-zone-plan">EC</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="EG"><input type="checkbox" class="cfwaf-country-check" value="EG"><?php echo WPWAF_Flags::img( 'EG' ); ?><div><div class="cfwaf-zone-name">Egypt</div><div class="cfwaf-zone-plan">EG</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SV"><input type="checkbox" class="cfwaf-country-check" value="SV"><?php echo WPWAF_Flags::img( 'SV' ); ?><div><div class="cfwaf-zone-name">El Salvador</div><div class="cfwaf-zone-plan">SV</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="GQ"><input type="checkbox" class="cfwaf-country-check" value="GQ"><?php echo WPWAF_Flags::img( 'GQ' ); ?><div><div class="cfwaf-zone-name">Equatorial Guinea</div><div class="cfwaf-zone-plan">GQ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="ER"><input type="checkbox" class="cfwaf-country-check" value="ER"><?php echo WPWAF_Flags::img( 'ER' ); ?><div><div class="cfwaf-zone-name">Eritrea</div><div class="cfwaf-zone-plan">ER</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="EE"><input type="checkbox" class="cfwaf-country-check" value="EE"><?php echo WPWAF_Flags::img( 'EE' ); ?><div><div class="cfwaf-zone-name">Estonia</div><div class="cfwaf-zone-plan">EE</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SZ"><input type="checkbox" class="cfwaf-country-check" value="SZ"><?php echo WPWAF_Flags::img( 'SZ' ); ?><div><div class="cfwaf-zone-name">Eswatini</div><div class="cfwaf-zone-plan">SZ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="ET"><input type="checkbox" class="cfwaf-country-check" value="ET"><?php echo WPWAF_Flags::img( 'ET' ); ?><div><div class="cfwaf-zone-name">Ethiopia</div><div class="cfwaf-zone-plan">ET</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="FJ"><input type="checkbox" class="cfwaf-country-check" value="FJ"><?php echo WPWAF_Flags::img( 'FJ' ); ?><div><div class="cfwaf-zone-name">Fiji</div><div class="cfwaf-zone-plan">FJ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="FI"><input type="checkbox" class="cfwaf-country-check" value="FI"><?php echo WPWAF_Flags::img( 'FI' ); ?><div><div class="cfwaf-zone-name">Finland</div><div class="cfwaf-zone-plan">FI</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="FR"><input type="checkbox" class="cfwaf-country-check" value="FR"><?php echo WPWAF_Flags::img( 'FR' ); ?><div><div class="cfwaf-zone-name">France</div><div class="cfwaf-zone-plan">FR</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="GA"><input type="checkbox" class="cfwaf-country-check" value="GA"><?php echo WPWAF_Flags::img( 'GA' ); ?><div><div class="cfwaf-zone-name">Gabon</div><div class="cfwaf-zone-plan">GA</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="GM"><input type="checkbox" class="cfwaf-country-check" value="GM"><?php echo WPWAF_Flags::img( 'GM' ); ?><div><div class="cfwaf-zone-name">Gambia</div><div class="cfwaf-zone-plan">GM</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="GE"><input type="checkbox" class="cfwaf-country-check" value="GE"><?php echo WPWAF_Flags::img( 'GE' ); ?><div><div class="cfwaf-zone-name">Georgia</div><div class="cfwaf-zone-plan">GE</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="DE"><input type="checkbox" class="cfwaf-country-check" value="DE"><?php echo WPWAF_Flags::img( 'DE' ); ?><div><div class="cfwaf-zone-name">Germany</div><div class="cfwaf-zone-plan">DE</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="GH"><input type="checkbox" class="cfwaf-country-check" value="GH"><?php echo WPWAF_Flags::img( 'GH' ); ?><div><div class="cfwaf-zone-name">Ghana</div><div class="cfwaf-zone-plan">GH</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="GR"><input type="checkbox" class="cfwaf-country-check" value="GR"><?php echo WPWAF_Flags::img( 'GR' ); ?><div><div class="cfwaf-zone-name">Greece</div><div class="cfwaf-zone-plan">GR</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="GD"><input type="checkbox" class="cfwaf-country-check" value="GD"><?php echo WPWAF_Flags::img( 'GD' ); ?><div><div class="cfwaf-zone-name">Grenada</div><div class="cfwaf-zone-plan">GD</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="GT"><input type="checkbox" class="cfwaf-country-check" value="GT"><?php echo WPWAF_Flags::img( 'GT' ); ?><div><div class="cfwaf-zone-name">Guatemala</div><div class="cfwaf-zone-plan">GT</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="GN"><input type="checkbox" class="cfwaf-country-check" value="GN"><?php echo WPWAF_Flags::img( 'GN' ); ?><div><div class="cfwaf-zone-name">Guinea</div><div class="cfwaf-zone-plan">GN</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="GW"><input type="checkbox" class="cfwaf-country-check" value="GW"><?php echo WPWAF_Flags::img( 'GW' ); ?><div><div class="cfwaf-zone-name">Guinea-Bissau</div><div class="cfwaf-zone-plan">GW</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="GY"><input type="checkbox" class="cfwaf-country-check" value="GY"><?php echo WPWAF_Flags::img( 'GY' ); ?><div><div class="cfwaf-zone-name">Guyana</div><div class="cfwaf-zone-plan">GY</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="HT"><input type="checkbox" class="cfwaf-country-check" value="HT"><?php echo WPWAF_Flags::img( 'HT' ); ?><div><div class="cfwaf-zone-name">Haiti</div><div class="cfwaf-zone-plan">HT</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="HN"><input type="checkbox" class="cfwaf-country-check" value="HN"><?php echo WPWAF_Flags::img( 'HN' ); ?><div><div class="cfwaf-zone-name">Honduras</div><div class="cfwaf-zone-plan">HN</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="HK"><input type="checkbox" class="cfwaf-country-check" value="HK"><?php echo WPWAF_Flags::img( 'HK' ); ?><div><div class="cfwaf-zone-name">Hong Kong</div><div class="cfwaf-zone-plan">HK</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="HU"><input type="checkbox" class="cfwaf-country-check" value="HU"><?php echo WPWAF_Flags::img( 'HU' ); ?><div><div class="cfwaf-zone-name">Hungary</div><div class="cfwaf-zone-plan">HU</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="IS"><input type="checkbox" class="cfwaf-country-check" value="IS"><?php echo WPWAF_Flags::img( 'IS' ); ?><div><div class="cfwaf-zone-name">Iceland</div><div class="cfwaf-zone-plan">IS</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="IN"><input type="checkbox" class="cfwaf-country-check" value="IN"><?php echo WPWAF_Flags::img( 'IN' ); ?><div><div class="cfwaf-zone-name">India</div><div class="cfwaf-zone-plan">IN</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="ID"><input type="checkbox" class="cfwaf-country-check" value="ID"><?php echo WPWAF_Flags::img( 'ID' ); ?><div><div class="cfwaf-zone-name">Indonesia</div><div class="cfwaf-zone-plan">ID</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="IR"><input type="checkbox" class="cfwaf-country-check" value="IR"><?php echo WPWAF_Flags::img( 'IR' ); ?><div><div class="cfwaf-zone-name">Iran</div><div class="cfwaf-zone-plan">IR</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="IQ"><input type="checkbox" class="cfwaf-country-check" value="IQ"><?php echo WPWAF_Flags::img( 'IQ' ); ?><div><div class="cfwaf-zone-name">Iraq</div><div class="cfwaf-zone-plan">IQ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="IE"><input type="checkbox" class="cfwaf-country-check" value="IE"><?php echo WPWAF_Flags::img( 'IE' ); ?><div><div class="cfwaf-zone-name">Ireland</div><div class="cfwaf-zone-plan">IE</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="IL"><input type="checkbox" class="cfwaf-country-check" value="IL"><?php echo WPWAF_Flags::img( 'IL' ); ?><div><div class="cfwaf-zone-name">Israel</div><div class="cfwaf-zone-plan">IL</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="IT"><input type="checkbox" class="cfwaf-country-check" value="IT"><?php echo WPWAF_Flags::img( 'IT' ); ?><div><div class="cfwaf-zone-name">Italy</div><div class="cfwaf-zone-plan">IT</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="JM"><input type="checkbox" class="cfwaf-country-check" value="JM"><?php echo WPWAF_Flags::img( 'JM' ); ?><div><div class="cfwaf-zone-name">Jamaica</div><div class="cfwaf-zone-plan">JM</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="JP"><input type="checkbox" class="cfwaf-country-check" value="JP"><?php echo WPWAF_Flags::img( 'JP' ); ?><div><div class="cfwaf-zone-name">Japan</div><div class="cfwaf-zone-plan">JP</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="JO"><input type="checkbox" class="cfwaf-country-check" value="JO"><?php echo WPWAF_Flags::img( 'JO' ); ?><div><div class="cfwaf-zone-name">Jordan</div><div class="cfwaf-zone-plan">JO</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="KZ"><input type="checkbox" class="cfwaf-country-check" value="KZ"><?php echo WPWAF_Flags::img( 'KZ' ); ?><div><div class="cfwaf-zone-name">Kazakhstan</div><div class="cfwaf-zone-plan">KZ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="KE"><input type="checkbox" class="cfwaf-country-check" value="KE"><?php echo WPWAF_Flags::img( 'KE' ); ?><div><div class="cfwaf-zone-name">Kenya</div><div class="cfwaf-zone-plan">KE</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="KI"><input type="checkbox" class="cfwaf-country-check" value="KI"><?php echo WPWAF_Flags::img( 'KI' ); ?><div><div class="cfwaf-zone-name">Kiribati</div><div class="cfwaf-zone-plan">KI</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="KW"><input type="checkbox" class="cfwaf-country-check" value="KW"><?php echo WPWAF_Flags::img( 'KW' ); ?><div><div class="cfwaf-zone-name">Kuwait</div><div class="cfwaf-zone-plan">KW</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="KG"><input type="checkbox" class="cfwaf-country-check" value="KG"><?php echo WPWAF_Flags::img( 'KG' ); ?><div><div class="cfwaf-zone-name">Kyrgyzstan</div><div class="cfwaf-zone-plan">KG</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="LA"><input type="checkbox" class="cfwaf-country-check" value="LA"><?php echo WPWAF_Flags::img( 'LA' ); ?><div><div class="cfwaf-zone-name">Laos</div><div class="cfwaf-zone-plan">LA</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="LV"><input type="checkbox" class="cfwaf-country-check" value="LV"><?php echo WPWAF_Flags::img( 'LV' ); ?><div><div class="cfwaf-zone-name">Latvia</div><div class="cfwaf-zone-plan">LV</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="LB"><input type="checkbox" class="cfwaf-country-check" value="LB"><?php echo WPWAF_Flags::img( 'LB' ); ?><div><div class="cfwaf-zone-name">Lebanon</div><div class="cfwaf-zone-plan">LB</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="LS"><input type="checkbox" class="cfwaf-country-check" value="LS"><?php echo WPWAF_Flags::img( 'LS' ); ?><div><div class="cfwaf-zone-name">Lesotho</div><div class="cfwaf-zone-plan">LS</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="LR"><input type="checkbox" class="cfwaf-country-check" value="LR"><?php echo WPWAF_Flags::img( 'LR' ); ?><div><div class="cfwaf-zone-name">Liberia</div><div class="cfwaf-zone-plan">LR</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="LY"><input type="checkbox" class="cfwaf-country-check" value="LY"><?php echo WPWAF_Flags::img( 'LY' ); ?><div><div class="cfwaf-zone-name">Libya</div><div class="cfwaf-zone-plan">LY</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="LI"><input type="checkbox" class="cfwaf-country-check" value="LI"><?php echo WPWAF_Flags::img( 'LI' ); ?><div><div class="cfwaf-zone-name">Liechtenstein</div><div class="cfwaf-zone-plan">LI</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="LT"><input type="checkbox" class="cfwaf-country-check" value="LT"><?php echo WPWAF_Flags::img( 'LT' ); ?><div><div class="cfwaf-zone-name">Lithuania</div><div class="cfwaf-zone-plan">LT</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="LU"><input type="checkbox" class="cfwaf-country-check" value="LU"><?php echo WPWAF_Flags::img( 'LU' ); ?><div><div class="cfwaf-zone-name">Luxembourg</div><div class="cfwaf-zone-plan">LU</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MG"><input type="checkbox" class="cfwaf-country-check" value="MG"><?php echo WPWAF_Flags::img( 'MG' ); ?><div><div class="cfwaf-zone-name">Madagascar</div><div class="cfwaf-zone-plan">MG</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MW"><input type="checkbox" class="cfwaf-country-check" value="MW"><?php echo WPWAF_Flags::img( 'MW' ); ?><div><div class="cfwaf-zone-name">Malawi</div><div class="cfwaf-zone-plan">MW</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MY"><input type="checkbox" class="cfwaf-country-check" value="MY"><?php echo WPWAF_Flags::img( 'MY' ); ?><div><div class="cfwaf-zone-name">Malaysia</div><div class="cfwaf-zone-plan">MY</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MV"><input type="checkbox" class="cfwaf-country-check" value="MV"><?php echo WPWAF_Flags::img( 'MV' ); ?><div><div class="cfwaf-zone-name">Maldives</div><div class="cfwaf-zone-plan">MV</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="ML"><input type="checkbox" class="cfwaf-country-check" value="ML"><?php echo WPWAF_Flags::img( 'ML' ); ?><div><div class="cfwaf-zone-name">Mali</div><div class="cfwaf-zone-plan">ML</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MT"><input type="checkbox" class="cfwaf-country-check" value="MT"><?php echo WPWAF_Flags::img( 'MT' ); ?><div><div class="cfwaf-zone-name">Malta</div><div class="cfwaf-zone-plan">MT</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MH"><input type="checkbox" class="cfwaf-country-check" value="MH"><?php echo WPWAF_Flags::img( 'MH' ); ?><div><div class="cfwaf-zone-name">Marshall Islands</div><div class="cfwaf-zone-plan">MH</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MR"><input type="checkbox" class="cfwaf-country-check" value="MR"><?php echo WPWAF_Flags::img( 'MR' ); ?><div><div class="cfwaf-zone-name">Mauritania</div><div class="cfwaf-zone-plan">MR</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MU"><input type="checkbox" class="cfwaf-country-check" value="MU"><?php echo WPWAF_Flags::img( 'MU' ); ?><div><div class="cfwaf-zone-name">Mauritius</div><div class="cfwaf-zone-plan">MU</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MX"><input type="checkbox" class="cfwaf-country-check" value="MX"><?php echo WPWAF_Flags::img( 'MX' ); ?><div><div class="cfwaf-zone-name">Mexico</div><div class="cfwaf-zone-plan">MX</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="FM"><input type="checkbox" class="cfwaf-country-check" value="FM"><?php echo WPWAF_Flags::img( 'FM' ); ?><div><div class="cfwaf-zone-name">Micronesia</div><div class="cfwaf-zone-plan">FM</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MD"><input type="checkbox" class="cfwaf-country-check" value="MD"><?php echo WPWAF_Flags::img( 'MD' ); ?><div><div class="cfwaf-zone-name">Moldova</div><div class="cfwaf-zone-plan">MD</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MC"><input type="checkbox" class="cfwaf-country-check" value="MC"><?php echo WPWAF_Flags::img( 'MC' ); ?><div><div class="cfwaf-zone-name">Monaco</div><div class="cfwaf-zone-plan">MC</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MN"><input type="checkbox" class="cfwaf-country-check" value="MN"><?php echo WPWAF_Flags::img( 'MN' ); ?><div><div class="cfwaf-zone-name">Mongolia</div><div class="cfwaf-zone-plan">MN</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="ME"><input type="checkbox" class="cfwaf-country-check" value="ME"><?php echo WPWAF_Flags::img( 'ME' ); ?><div><div class="cfwaf-zone-name">Montenegro</div><div class="cfwaf-zone-plan">ME</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MA"><input type="checkbox" class="cfwaf-country-check" value="MA"><?php echo WPWAF_Flags::img( 'MA' ); ?><div><div class="cfwaf-zone-name">Morocco</div><div class="cfwaf-zone-plan">MA</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MZ"><input type="checkbox" class="cfwaf-country-check" value="MZ"><?php echo WPWAF_Flags::img( 'MZ' ); ?><div><div class="cfwaf-zone-name">Mozambique</div><div class="cfwaf-zone-plan">MZ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MM"><input type="checkbox" class="cfwaf-country-check" value="MM"><?php echo WPWAF_Flags::img( 'MM' ); ?><div><div class="cfwaf-zone-name">Myanmar</div><div class="cfwaf-zone-plan">MM</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="NA"><input type="checkbox" class="cfwaf-country-check" value="NA"><?php echo WPWAF_Flags::img( 'NA' ); ?><div><div class="cfwaf-zone-name">Namibia</div><div class="cfwaf-zone-plan">NA</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="NR"><input type="checkbox" class="cfwaf-country-check" value="NR"><?php echo WPWAF_Flags::img( 'NR' ); ?><div><div class="cfwaf-zone-name">Nauru</div><div class="cfwaf-zone-plan">NR</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="NP"><input type="checkbox" class="cfwaf-country-check" value="NP"><?php echo WPWAF_Flags::img( 'NP' ); ?><div><div class="cfwaf-zone-name">Nepal</div><div class="cfwaf-zone-plan">NP</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="NL"><input type="checkbox" class="cfwaf-country-check" value="NL"><?php echo WPWAF_Flags::img( 'NL' ); ?><div><div class="cfwaf-zone-name">Netherlands</div><div class="cfwaf-zone-plan">NL</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="NZ"><input type="checkbox" class="cfwaf-country-check" value="NZ"><?php echo WPWAF_Flags::img( 'NZ' ); ?><div><div class="cfwaf-zone-name">New Zealand</div><div class="cfwaf-zone-plan">NZ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="NI"><input type="checkbox" class="cfwaf-country-check" value="NI"><?php echo WPWAF_Flags::img( 'NI' ); ?><div><div class="cfwaf-zone-name">Nicaragua</div><div class="cfwaf-zone-plan">NI</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="NE"><input type="checkbox" class="cfwaf-country-check" value="NE"><?php echo WPWAF_Flags::img( 'NE' ); ?><div><div class="cfwaf-zone-name">Niger</div><div class="cfwaf-zone-plan">NE</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="NG"><input type="checkbox" class="cfwaf-country-check" value="NG"><?php echo WPWAF_Flags::img( 'NG' ); ?><div><div class="cfwaf-zone-name">Nigeria</div><div class="cfwaf-zone-plan">NG</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="KP"><input type="checkbox" class="cfwaf-country-check" value="KP"><?php echo WPWAF_Flags::img( 'KP' ); ?><div><div class="cfwaf-zone-name">North Korea</div><div class="cfwaf-zone-plan">KP</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="MK"><input type="checkbox" class="cfwaf-country-check" value="MK"><?php echo WPWAF_Flags::img( 'MK' ); ?><div><div class="cfwaf-zone-name">North Macedonia</div><div class="cfwaf-zone-plan">MK</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="NO"><input type="checkbox" class="cfwaf-country-check" value="NO"><?php echo WPWAF_Flags::img( 'NO' ); ?><div><div class="cfwaf-zone-name">Norway</div><div class="cfwaf-zone-plan">NO</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="OM"><input type="checkbox" class="cfwaf-country-check" value="OM"><?php echo WPWAF_Flags::img( 'OM' ); ?><div><div class="cfwaf-zone-name">Oman</div><div class="cfwaf-zone-plan">OM</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="PK"><input type="checkbox" class="cfwaf-country-check" value="PK"><?php echo WPWAF_Flags::img( 'PK' ); ?><div><div class="cfwaf-zone-name">Pakistan</div><div class="cfwaf-zone-plan">PK</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="PW"><input type="checkbox" class="cfwaf-country-check" value="PW"><?php echo WPWAF_Flags::img( 'PW' ); ?><div><div class="cfwaf-zone-name">Palau</div><div class="cfwaf-zone-plan">PW</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="PS"><input type="checkbox" class="cfwaf-country-check" value="PS"><?php echo WPWAF_Flags::img( 'PS' ); ?><div><div class="cfwaf-zone-name">Palestine</div><div class="cfwaf-zone-plan">PS</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="PA"><input type="checkbox" class="cfwaf-country-check" value="PA"><?php echo WPWAF_Flags::img( 'PA' ); ?><div><div class="cfwaf-zone-name">Panama</div><div class="cfwaf-zone-plan">PA</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="PG"><input type="checkbox" class="cfwaf-country-check" value="PG"><?php echo WPWAF_Flags::img( 'PG' ); ?><div><div class="cfwaf-zone-name">Papua New Guinea</div><div class="cfwaf-zone-plan">PG</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="PY"><input type="checkbox" class="cfwaf-country-check" value="PY"><?php echo WPWAF_Flags::img( 'PY' ); ?><div><div class="cfwaf-zone-name">Paraguay</div><div class="cfwaf-zone-plan">PY</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="PE"><input type="checkbox" class="cfwaf-country-check" value="PE"><?php echo WPWAF_Flags::img( 'PE' ); ?><div><div class="cfwaf-zone-name">Peru</div><div class="cfwaf-zone-plan">PE</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="PH"><input type="checkbox" class="cfwaf-country-check" value="PH"><?php echo WPWAF_Flags::img( 'PH' ); ?><div><div class="cfwaf-zone-name">Philippines</div><div class="cfwaf-zone-plan">PH</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="PL"><input type="checkbox" class="cfwaf-country-check" value="PL"><?php echo WPWAF_Flags::img( 'PL' ); ?><div><div class="cfwaf-zone-name">Poland</div><div class="cfwaf-zone-plan">PL</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="PT"><input type="checkbox" class="cfwaf-country-check" value="PT"><?php echo WPWAF_Flags::img( 'PT' ); ?><div><div class="cfwaf-zone-name">Portugal</div><div class="cfwaf-zone-plan">PT</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="QA"><input type="checkbox" class="cfwaf-country-check" value="QA"><?php echo WPWAF_Flags::img( 'QA' ); ?><div><div class="cfwaf-zone-name">Qatar</div><div class="cfwaf-zone-plan">QA</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="RO"><input type="checkbox" class="cfwaf-country-check" value="RO"><?php echo WPWAF_Flags::img( 'RO' ); ?><div><div class="cfwaf-zone-name">Romania</div><div class="cfwaf-zone-plan">RO</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="RU"><input type="checkbox" class="cfwaf-country-check" value="RU"><?php echo WPWAF_Flags::img( 'RU' ); ?><div><div class="cfwaf-zone-name">Russia</div><div class="cfwaf-zone-plan">RU</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="RW"><input type="checkbox" class="cfwaf-country-check" value="RW"><?php echo WPWAF_Flags::img( 'RW' ); ?><div><div class="cfwaf-zone-name">Rwanda</div><div class="cfwaf-zone-plan">RW</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="KN"><input type="checkbox" class="cfwaf-country-check" value="KN"><?php echo WPWAF_Flags::img( 'KN' ); ?><div><div class="cfwaf-zone-name">Saint Kitts &amp; Nevis</div><div class="cfwaf-zone-plan">KN</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="LC"><input type="checkbox" class="cfwaf-country-check" value="LC"><?php echo WPWAF_Flags::img( 'LC' ); ?><div><div class="cfwaf-zone-name">Saint Lucia</div><div class="cfwaf-zone-plan">LC</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="VC"><input type="checkbox" class="cfwaf-country-check" value="VC"><?php echo WPWAF_Flags::img( 'VC' ); ?><div><div class="cfwaf-zone-name">Saint Vincent</div><div class="cfwaf-zone-plan">VC</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="WS"><input type="checkbox" class="cfwaf-country-check" value="WS"><?php echo WPWAF_Flags::img( 'WS' ); ?><div><div class="cfwaf-zone-name">Samoa</div><div class="cfwaf-zone-plan">WS</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SM"><input type="checkbox" class="cfwaf-country-check" value="SM"><?php echo WPWAF_Flags::img( 'SM' ); ?><div><div class="cfwaf-zone-name">San Marino</div><div class="cfwaf-zone-plan">SM</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="ST"><input type="checkbox" class="cfwaf-country-check" value="ST"><?php echo WPWAF_Flags::img( 'ST' ); ?><div><div class="cfwaf-zone-name">Sao Tome &amp; Principe</div><div class="cfwaf-zone-plan">ST</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SA"><input type="checkbox" class="cfwaf-country-check" value="SA"><?php echo WPWAF_Flags::img( 'SA' ); ?><div><div class="cfwaf-zone-name">Saudi Arabia</div><div class="cfwaf-zone-plan">SA</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SN"><input type="checkbox" class="cfwaf-country-check" value="SN"><?php echo WPWAF_Flags::img( 'SN' ); ?><div><div class="cfwaf-zone-name">Senegal</div><div class="cfwaf-zone-plan">SN</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="RS"><input type="checkbox" class="cfwaf-country-check" value="RS"><?php echo WPWAF_Flags::img( 'RS' ); ?><div><div class="cfwaf-zone-name">Serbia</div><div class="cfwaf-zone-plan">RS</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SC"><input type="checkbox" class="cfwaf-country-check" value="SC"><?php echo WPWAF_Flags::img( 'SC' ); ?><div><div class="cfwaf-zone-name">Seychelles</div><div class="cfwaf-zone-plan">SC</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SL"><input type="checkbox" class="cfwaf-country-check" value="SL"><?php echo WPWAF_Flags::img( 'SL' ); ?><div><div class="cfwaf-zone-name">Sierra Leone</div><div class="cfwaf-zone-plan">SL</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SG"><input type="checkbox" class="cfwaf-country-check" value="SG"><?php echo WPWAF_Flags::img( 'SG' ); ?><div><div class="cfwaf-zone-name">Singapore</div><div class="cfwaf-zone-plan">SG</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SK"><input type="checkbox" class="cfwaf-country-check" value="SK"><?php echo WPWAF_Flags::img( 'SK' ); ?><div><div class="cfwaf-zone-name">Slovakia</div><div class="cfwaf-zone-plan">SK</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SI"><input type="checkbox" class="cfwaf-country-check" value="SI"><?php echo WPWAF_Flags::img( 'SI' ); ?><div><div class="cfwaf-zone-name">Slovenia</div><div class="cfwaf-zone-plan">SI</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SB"><input type="checkbox" class="cfwaf-country-check" value="SB"><?php echo WPWAF_Flags::img( 'SB' ); ?><div><div class="cfwaf-zone-name">Solomon Islands</div><div class="cfwaf-zone-plan">SB</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SO"><input type="checkbox" class="cfwaf-country-check" value="SO"><?php echo WPWAF_Flags::img( 'SO' ); ?><div><div class="cfwaf-zone-name">Somalia</div><div class="cfwaf-zone-plan">SO</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="ZA"><input type="checkbox" class="cfwaf-country-check" value="ZA"><?php echo WPWAF_Flags::img( 'ZA' ); ?><div><div class="cfwaf-zone-name">South Africa</div><div class="cfwaf-zone-plan">ZA</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="KR"><input type="checkbox" class="cfwaf-country-check" value="KR"><?php echo WPWAF_Flags::img( 'KR' ); ?><div><div class="cfwaf-zone-name">South Korea</div><div class="cfwaf-zone-plan">KR</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SS"><input type="checkbox" class="cfwaf-country-check" value="SS"><?php echo WPWAF_Flags::img( 'SS' ); ?><div><div class="cfwaf-zone-name">South Sudan</div><div class="cfwaf-zone-plan">SS</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="ES"><input type="checkbox" class="cfwaf-country-check" value="ES"><?php echo WPWAF_Flags::img( 'ES' ); ?><div><div class="cfwaf-zone-name">Spain</div><div class="cfwaf-zone-plan">ES</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="LK"><input type="checkbox" class="cfwaf-country-check" value="LK"><?php echo WPWAF_Flags::img( 'LK' ); ?><div><div class="cfwaf-zone-name">Sri Lanka</div><div class="cfwaf-zone-plan">LK</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SD"><input type="checkbox" class="cfwaf-country-check" value="SD"><?php echo WPWAF_Flags::img( 'SD' ); ?><div><div class="cfwaf-zone-name">Sudan</div><div class="cfwaf-zone-plan">SD</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SR"><input type="checkbox" class="cfwaf-country-check" value="SR"><?php echo WPWAF_Flags::img( 'SR' ); ?><div><div class="cfwaf-zone-name">Suriname</div><div class="cfwaf-zone-plan">SR</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SE"><input type="checkbox" class="cfwaf-country-check" value="SE"><?php echo WPWAF_Flags::img( 'SE' ); ?><div><div class="cfwaf-zone-name">Sweden</div><div class="cfwaf-zone-plan">SE</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="CH"><input type="checkbox" class="cfwaf-country-check" value="CH"><?php echo WPWAF_Flags::img( 'CH' ); ?><div><div class="cfwaf-zone-name">Switzerland</div><div class="cfwaf-zone-plan">CH</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="SY"><input type="checkbox" class="cfwaf-country-check" value="SY"><?php echo WPWAF_Flags::img( 'SY' ); ?><div><div class="cfwaf-zone-name">Syria</div><div class="cfwaf-zone-plan">SY</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="TW"><input type="checkbox" class="cfwaf-country-check" value="TW"><?php echo WPWAF_Flags::img( 'TW' ); ?><div><div class="cfwaf-zone-name">Taiwan</div><div class="cfwaf-zone-plan">TW</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="TJ"><input type="checkbox" class="cfwaf-country-check" value="TJ"><?php echo WPWAF_Flags::img( 'TJ' ); ?><div><div class="cfwaf-zone-name">Tajikistan</div><div class="cfwaf-zone-plan">TJ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="TZ"><input type="checkbox" class="cfwaf-country-check" value="TZ"><?php echo WPWAF_Flags::img( 'TZ' ); ?><div><div class="cfwaf-zone-name">Tanzania</div><div class="cfwaf-zone-plan">TZ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="TH"><input type="checkbox" class="cfwaf-country-check" value="TH"><?php echo WPWAF_Flags::img( 'TH' ); ?><div><div class="cfwaf-zone-name">Thailand</div><div class="cfwaf-zone-plan">TH</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="TL"><input type="checkbox" class="cfwaf-country-check" value="TL"><?php echo WPWAF_Flags::img( 'TL' ); ?><div><div class="cfwaf-zone-name">Timor-Leste</div><div class="cfwaf-zone-plan">TL</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="TG"><input type="checkbox" class="cfwaf-country-check" value="TG"><?php echo WPWAF_Flags::img( 'TG' ); ?><div><div class="cfwaf-zone-name">Togo</div><div class="cfwaf-zone-plan">TG</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="TO"><input type="checkbox" class="cfwaf-country-check" value="TO"><?php echo WPWAF_Flags::img( 'TO' ); ?><div><div class="cfwaf-zone-name">Tonga</div><div class="cfwaf-zone-plan">TO</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="TT"><input type="checkbox" class="cfwaf-country-check" value="TT"><?php echo WPWAF_Flags::img( 'TT' ); ?><div><div class="cfwaf-zone-name">Trinidad &amp; Tobago</div><div class="cfwaf-zone-plan">TT</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="TN"><input type="checkbox" class="cfwaf-country-check" value="TN"><?php echo WPWAF_Flags::img( 'TN' ); ?><div><div class="cfwaf-zone-name">Tunisia</div><div class="cfwaf-zone-plan">TN</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="TR"><input type="checkbox" class="cfwaf-country-check" value="TR"><?php echo WPWAF_Flags::img( 'TR' ); ?><div><div class="cfwaf-zone-name">Turkey</div><div class="cfwaf-zone-plan">TR</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="TM"><input type="checkbox" class="cfwaf-country-check" value="TM"><?php echo WPWAF_Flags::img( 'TM' ); ?><div><div class="cfwaf-zone-name">Turkmenistan</div><div class="cfwaf-zone-plan">TM</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="TV"><input type="checkbox" class="cfwaf-country-check" value="TV"><?php echo WPWAF_Flags::img( 'TV' ); ?><div><div class="cfwaf-zone-name">Tuvalu</div><div class="cfwaf-zone-plan">TV</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="UG"><input type="checkbox" class="cfwaf-country-check" value="UG"><?php echo WPWAF_Flags::img( 'UG' ); ?><div><div class="cfwaf-zone-name">Uganda</div><div class="cfwaf-zone-plan">UG</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="UA"><input type="checkbox" class="cfwaf-country-check" value="UA"><?php echo WPWAF_Flags::img( 'UA' ); ?><div><div class="cfwaf-zone-name">Ukraine</div><div class="cfwaf-zone-plan">UA</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="AE"><input type="checkbox" class="cfwaf-country-check" value="AE"><?php echo WPWAF_Flags::img( 'AE' ); ?><div><div class="cfwaf-zone-name">United Arab Emirates</div><div class="cfwaf-zone-plan">AE</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="GB"><input type="checkbox" class="cfwaf-country-check" value="GB"><?php echo WPWAF_Flags::img( 'GB' ); ?><div><div class="cfwaf-zone-name">United Kingdom</div><div class="cfwaf-zone-plan">GB</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="US"><input type="checkbox" class="cfwaf-country-check" value="US"><?php echo WPWAF_Flags::img( 'US' ); ?><div><div class="cfwaf-zone-name">United States</div><div class="cfwaf-zone-plan">US</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="UY"><input type="checkbox" class="cfwaf-country-check" value="UY"><?php echo WPWAF_Flags::img( 'UY' ); ?><div><div class="cfwaf-zone-name">Uruguay</div><div class="cfwaf-zone-plan">UY</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="UZ"><input type="checkbox" class="cfwaf-country-check" value="UZ"><?php echo WPWAF_Flags::img( 'UZ' ); ?><div><div class="cfwaf-zone-name">Uzbekistan</div><div class="cfwaf-zone-plan">UZ</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="VU"><input type="checkbox" class="cfwaf-country-check" value="VU"><?php echo WPWAF_Flags::img( 'VU' ); ?><div><div class="cfwaf-zone-name">Vanuatu</div><div class="cfwaf-zone-plan">VU</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="VE"><input type="checkbox" class="cfwaf-country-check" value="VE"><?php echo WPWAF_Flags::img( 'VE' ); ?><div><div class="cfwaf-zone-name">Venezuela</div><div class="cfwaf-zone-plan">VE</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="VN"><input type="checkbox" class="cfwaf-country-check" value="VN"><?php echo WPWAF_Flags::img( 'VN' ); ?><div><div class="cfwaf-zone-name">Vietnam</div><div class="cfwaf-zone-plan">VN</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="YE"><input type="checkbox" class="cfwaf-country-check" value="YE"><?php echo WPWAF_Flags::img( 'YE' ); ?><div><div class="cfwaf-zone-name">Yemen</div><div class="cfwaf-zone-plan">YE</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="ZM"><input type="checkbox" class="cfwaf-country-check" value="ZM"><?php echo WPWAF_Flags::img( 'ZM' ); ?><div><div class="cfwaf-zone-name">Zambia</div><div class="cfwaf-zone-plan">ZM</div></div></div>
-					<div class="cfwaf-zone-item" data-cc="ZW"><input type="checkbox" class="cfwaf-country-check" value="ZW"><?php echo WPWAF_Flags::img( 'ZW' ); ?><div><div class="cfwaf-zone-name">Zimbabwe</div><div class="cfwaf-zone-plan">ZW</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="AF"><input type="checkbox" class="cfwaf-country-check" value="AF"><?php WPWAF_Flags::e_img( 'AF' ); ?><div><div class="cfwaf-zone-name">Afghanistan</div><div class="cfwaf-zone-plan">AF</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="AL"><input type="checkbox" class="cfwaf-country-check" value="AL"><?php WPWAF_Flags::e_img( 'AL' ); ?><div><div class="cfwaf-zone-name">Albania</div><div class="cfwaf-zone-plan">AL</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="DZ"><input type="checkbox" class="cfwaf-country-check" value="DZ"><?php WPWAF_Flags::e_img( 'DZ' ); ?><div><div class="cfwaf-zone-name">Algeria</div><div class="cfwaf-zone-plan">DZ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="AD"><input type="checkbox" class="cfwaf-country-check" value="AD"><?php WPWAF_Flags::e_img( 'AD' ); ?><div><div class="cfwaf-zone-name">Andorra</div><div class="cfwaf-zone-plan">AD</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="AO"><input type="checkbox" class="cfwaf-country-check" value="AO"><?php WPWAF_Flags::e_img( 'AO' ); ?><div><div class="cfwaf-zone-name">Angola</div><div class="cfwaf-zone-plan">AO</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="AG"><input type="checkbox" class="cfwaf-country-check" value="AG"><?php WPWAF_Flags::e_img( 'AG' ); ?><div><div class="cfwaf-zone-name">Antigua &amp; Barbuda</div><div class="cfwaf-zone-plan">AG</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="AR"><input type="checkbox" class="cfwaf-country-check" value="AR"><?php WPWAF_Flags::e_img( 'AR' ); ?><div><div class="cfwaf-zone-name">Argentina</div><div class="cfwaf-zone-plan">AR</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="AM"><input type="checkbox" class="cfwaf-country-check" value="AM"><?php WPWAF_Flags::e_img( 'AM' ); ?><div><div class="cfwaf-zone-name">Armenia</div><div class="cfwaf-zone-plan">AM</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="AU"><input type="checkbox" class="cfwaf-country-check" value="AU"><?php WPWAF_Flags::e_img( 'AU' ); ?><div><div class="cfwaf-zone-name">Australia</div><div class="cfwaf-zone-plan">AU</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="AT"><input type="checkbox" class="cfwaf-country-check" value="AT"><?php WPWAF_Flags::e_img( 'AT' ); ?><div><div class="cfwaf-zone-name">Austria</div><div class="cfwaf-zone-plan">AT</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="AZ"><input type="checkbox" class="cfwaf-country-check" value="AZ"><?php WPWAF_Flags::e_img( 'AZ' ); ?><div><div class="cfwaf-zone-name">Azerbaijan</div><div class="cfwaf-zone-plan">AZ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BS"><input type="checkbox" class="cfwaf-country-check" value="BS"><?php WPWAF_Flags::e_img( 'BS' ); ?><div><div class="cfwaf-zone-name">Bahamas</div><div class="cfwaf-zone-plan">BS</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BH"><input type="checkbox" class="cfwaf-country-check" value="BH"><?php WPWAF_Flags::e_img( 'BH' ); ?><div><div class="cfwaf-zone-name">Bahrain</div><div class="cfwaf-zone-plan">BH</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BD"><input type="checkbox" class="cfwaf-country-check" value="BD"><?php WPWAF_Flags::e_img( 'BD' ); ?><div><div class="cfwaf-zone-name">Bangladesh</div><div class="cfwaf-zone-plan">BD</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BB"><input type="checkbox" class="cfwaf-country-check" value="BB"><?php WPWAF_Flags::e_img( 'BB' ); ?><div><div class="cfwaf-zone-name">Barbados</div><div class="cfwaf-zone-plan">BB</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BY"><input type="checkbox" class="cfwaf-country-check" value="BY"><?php WPWAF_Flags::e_img( 'BY' ); ?><div><div class="cfwaf-zone-name">Belarus</div><div class="cfwaf-zone-plan">BY</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BE"><input type="checkbox" class="cfwaf-country-check" value="BE"><?php WPWAF_Flags::e_img( 'BE' ); ?><div><div class="cfwaf-zone-name">Belgium</div><div class="cfwaf-zone-plan">BE</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BZ"><input type="checkbox" class="cfwaf-country-check" value="BZ"><?php WPWAF_Flags::e_img( 'BZ' ); ?><div><div class="cfwaf-zone-name">Belize</div><div class="cfwaf-zone-plan">BZ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BJ"><input type="checkbox" class="cfwaf-country-check" value="BJ"><?php WPWAF_Flags::e_img( 'BJ' ); ?><div><div class="cfwaf-zone-name">Benin</div><div class="cfwaf-zone-plan">BJ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BT"><input type="checkbox" class="cfwaf-country-check" value="BT"><?php WPWAF_Flags::e_img( 'BT' ); ?><div><div class="cfwaf-zone-name">Bhutan</div><div class="cfwaf-zone-plan">BT</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BO"><input type="checkbox" class="cfwaf-country-check" value="BO"><?php WPWAF_Flags::e_img( 'BO' ); ?><div><div class="cfwaf-zone-name">Bolivia</div><div class="cfwaf-zone-plan">BO</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BA"><input type="checkbox" class="cfwaf-country-check" value="BA"><?php WPWAF_Flags::e_img( 'BA' ); ?><div><div class="cfwaf-zone-name">Bosnia &amp; Herzegovina</div><div class="cfwaf-zone-plan">BA</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BW"><input type="checkbox" class="cfwaf-country-check" value="BW"><?php WPWAF_Flags::e_img( 'BW' ); ?><div><div class="cfwaf-zone-name">Botswana</div><div class="cfwaf-zone-plan">BW</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BR"><input type="checkbox" class="cfwaf-country-check" value="BR"><?php WPWAF_Flags::e_img( 'BR' ); ?><div><div class="cfwaf-zone-name">Brazil</div><div class="cfwaf-zone-plan">BR</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BN"><input type="checkbox" class="cfwaf-country-check" value="BN"><?php WPWAF_Flags::e_img( 'BN' ); ?><div><div class="cfwaf-zone-name">Brunei</div><div class="cfwaf-zone-plan">BN</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BG"><input type="checkbox" class="cfwaf-country-check" value="BG"><?php WPWAF_Flags::e_img( 'BG' ); ?><div><div class="cfwaf-zone-name">Bulgaria</div><div class="cfwaf-zone-plan">BG</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BF"><input type="checkbox" class="cfwaf-country-check" value="BF"><?php WPWAF_Flags::e_img( 'BF' ); ?><div><div class="cfwaf-zone-name">Burkina Faso</div><div class="cfwaf-zone-plan">BF</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="BI"><input type="checkbox" class="cfwaf-country-check" value="BI"><?php WPWAF_Flags::e_img( 'BI' ); ?><div><div class="cfwaf-zone-name">Burundi</div><div class="cfwaf-zone-plan">BI</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="CV"><input type="checkbox" class="cfwaf-country-check" value="CV"><?php WPWAF_Flags::e_img( 'CV' ); ?><div><div class="cfwaf-zone-name">Cabo Verde</div><div class="cfwaf-zone-plan">CV</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="KH"><input type="checkbox" class="cfwaf-country-check" value="KH"><?php WPWAF_Flags::e_img( 'KH' ); ?><div><div class="cfwaf-zone-name">Cambodia</div><div class="cfwaf-zone-plan">KH</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="CM"><input type="checkbox" class="cfwaf-country-check" value="CM"><?php WPWAF_Flags::e_img( 'CM' ); ?><div><div class="cfwaf-zone-name">Cameroon</div><div class="cfwaf-zone-plan">CM</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="CA"><input type="checkbox" class="cfwaf-country-check" value="CA"><?php WPWAF_Flags::e_img( 'CA' ); ?><div><div class="cfwaf-zone-name">Canada</div><div class="cfwaf-zone-plan">CA</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="CF"><input type="checkbox" class="cfwaf-country-check" value="CF"><?php WPWAF_Flags::e_img( 'CF' ); ?><div><div class="cfwaf-zone-name">Central African Rep.</div><div class="cfwaf-zone-plan">CF</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="TD"><input type="checkbox" class="cfwaf-country-check" value="TD"><?php WPWAF_Flags::e_img( 'TD' ); ?><div><div class="cfwaf-zone-name">Chad</div><div class="cfwaf-zone-plan">TD</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="CL"><input type="checkbox" class="cfwaf-country-check" value="CL"><?php WPWAF_Flags::e_img( 'CL' ); ?><div><div class="cfwaf-zone-name">Chile</div><div class="cfwaf-zone-plan">CL</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="CN"><input type="checkbox" class="cfwaf-country-check" value="CN"><?php WPWAF_Flags::e_img( 'CN' ); ?><div><div class="cfwaf-zone-name">China</div><div class="cfwaf-zone-plan">CN</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="CO"><input type="checkbox" class="cfwaf-country-check" value="CO"><?php WPWAF_Flags::e_img( 'CO' ); ?><div><div class="cfwaf-zone-name">Colombia</div><div class="cfwaf-zone-plan">CO</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="KM"><input type="checkbox" class="cfwaf-country-check" value="KM"><?php WPWAF_Flags::e_img( 'KM' ); ?><div><div class="cfwaf-zone-name">Comoros</div><div class="cfwaf-zone-plan">KM</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="CG"><input type="checkbox" class="cfwaf-country-check" value="CG"><?php WPWAF_Flags::e_img( 'CG' ); ?><div><div class="cfwaf-zone-name">Congo</div><div class="cfwaf-zone-plan">CG</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="CR"><input type="checkbox" class="cfwaf-country-check" value="CR"><?php WPWAF_Flags::e_img( 'CR' ); ?><div><div class="cfwaf-zone-name">Costa Rica</div><div class="cfwaf-zone-plan">CR</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="HR"><input type="checkbox" class="cfwaf-country-check" value="HR"><?php WPWAF_Flags::e_img( 'HR' ); ?><div><div class="cfwaf-zone-name">Croatia</div><div class="cfwaf-zone-plan">HR</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="CU"><input type="checkbox" class="cfwaf-country-check" value="CU"><?php WPWAF_Flags::e_img( 'CU' ); ?><div><div class="cfwaf-zone-name">Cuba</div><div class="cfwaf-zone-plan">CU</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="CY"><input type="checkbox" class="cfwaf-country-check" value="CY"><?php WPWAF_Flags::e_img( 'CY' ); ?><div><div class="cfwaf-zone-name">Cyprus</div><div class="cfwaf-zone-plan">CY</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="CZ"><input type="checkbox" class="cfwaf-country-check" value="CZ"><?php WPWAF_Flags::e_img( 'CZ' ); ?><div><div class="cfwaf-zone-name">Czech Republic</div><div class="cfwaf-zone-plan">CZ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="DK"><input type="checkbox" class="cfwaf-country-check" value="DK"><?php WPWAF_Flags::e_img( 'DK' ); ?><div><div class="cfwaf-zone-name">Denmark</div><div class="cfwaf-zone-plan">DK</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="DJ"><input type="checkbox" class="cfwaf-country-check" value="DJ"><?php WPWAF_Flags::e_img( 'DJ' ); ?><div><div class="cfwaf-zone-name">Djibouti</div><div class="cfwaf-zone-plan">DJ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="DM"><input type="checkbox" class="cfwaf-country-check" value="DM"><?php WPWAF_Flags::e_img( 'DM' ); ?><div><div class="cfwaf-zone-name">Dominica</div><div class="cfwaf-zone-plan">DM</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="DO"><input type="checkbox" class="cfwaf-country-check" value="DO"><?php WPWAF_Flags::e_img( 'DO' ); ?><div><div class="cfwaf-zone-name">Dominican Republic</div><div class="cfwaf-zone-plan">DO</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="EC"><input type="checkbox" class="cfwaf-country-check" value="EC"><?php WPWAF_Flags::e_img( 'EC' ); ?><div><div class="cfwaf-zone-name">Ecuador</div><div class="cfwaf-zone-plan">EC</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="EG"><input type="checkbox" class="cfwaf-country-check" value="EG"><?php WPWAF_Flags::e_img( 'EG' ); ?><div><div class="cfwaf-zone-name">Egypt</div><div class="cfwaf-zone-plan">EG</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SV"><input type="checkbox" class="cfwaf-country-check" value="SV"><?php WPWAF_Flags::e_img( 'SV' ); ?><div><div class="cfwaf-zone-name">El Salvador</div><div class="cfwaf-zone-plan">SV</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="GQ"><input type="checkbox" class="cfwaf-country-check" value="GQ"><?php WPWAF_Flags::e_img( 'GQ' ); ?><div><div class="cfwaf-zone-name">Equatorial Guinea</div><div class="cfwaf-zone-plan">GQ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="ER"><input type="checkbox" class="cfwaf-country-check" value="ER"><?php WPWAF_Flags::e_img( 'ER' ); ?><div><div class="cfwaf-zone-name">Eritrea</div><div class="cfwaf-zone-plan">ER</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="EE"><input type="checkbox" class="cfwaf-country-check" value="EE"><?php WPWAF_Flags::e_img( 'EE' ); ?><div><div class="cfwaf-zone-name">Estonia</div><div class="cfwaf-zone-plan">EE</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SZ"><input type="checkbox" class="cfwaf-country-check" value="SZ"><?php WPWAF_Flags::e_img( 'SZ' ); ?><div><div class="cfwaf-zone-name">Eswatini</div><div class="cfwaf-zone-plan">SZ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="ET"><input type="checkbox" class="cfwaf-country-check" value="ET"><?php WPWAF_Flags::e_img( 'ET' ); ?><div><div class="cfwaf-zone-name">Ethiopia</div><div class="cfwaf-zone-plan">ET</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="FJ"><input type="checkbox" class="cfwaf-country-check" value="FJ"><?php WPWAF_Flags::e_img( 'FJ' ); ?><div><div class="cfwaf-zone-name">Fiji</div><div class="cfwaf-zone-plan">FJ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="FI"><input type="checkbox" class="cfwaf-country-check" value="FI"><?php WPWAF_Flags::e_img( 'FI' ); ?><div><div class="cfwaf-zone-name">Finland</div><div class="cfwaf-zone-plan">FI</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="FR"><input type="checkbox" class="cfwaf-country-check" value="FR"><?php WPWAF_Flags::e_img( 'FR' ); ?><div><div class="cfwaf-zone-name">France</div><div class="cfwaf-zone-plan">FR</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="GA"><input type="checkbox" class="cfwaf-country-check" value="GA"><?php WPWAF_Flags::e_img( 'GA' ); ?><div><div class="cfwaf-zone-name">Gabon</div><div class="cfwaf-zone-plan">GA</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="GM"><input type="checkbox" class="cfwaf-country-check" value="GM"><?php WPWAF_Flags::e_img( 'GM' ); ?><div><div class="cfwaf-zone-name">Gambia</div><div class="cfwaf-zone-plan">GM</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="GE"><input type="checkbox" class="cfwaf-country-check" value="GE"><?php WPWAF_Flags::e_img( 'GE' ); ?><div><div class="cfwaf-zone-name">Georgia</div><div class="cfwaf-zone-plan">GE</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="DE"><input type="checkbox" class="cfwaf-country-check" value="DE"><?php WPWAF_Flags::e_img( 'DE' ); ?><div><div class="cfwaf-zone-name">Germany</div><div class="cfwaf-zone-plan">DE</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="GH"><input type="checkbox" class="cfwaf-country-check" value="GH"><?php WPWAF_Flags::e_img( 'GH' ); ?><div><div class="cfwaf-zone-name">Ghana</div><div class="cfwaf-zone-plan">GH</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="GR"><input type="checkbox" class="cfwaf-country-check" value="GR"><?php WPWAF_Flags::e_img( 'GR' ); ?><div><div class="cfwaf-zone-name">Greece</div><div class="cfwaf-zone-plan">GR</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="GD"><input type="checkbox" class="cfwaf-country-check" value="GD"><?php WPWAF_Flags::e_img( 'GD' ); ?><div><div class="cfwaf-zone-name">Grenada</div><div class="cfwaf-zone-plan">GD</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="GT"><input type="checkbox" class="cfwaf-country-check" value="GT"><?php WPWAF_Flags::e_img( 'GT' ); ?><div><div class="cfwaf-zone-name">Guatemala</div><div class="cfwaf-zone-plan">GT</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="GN"><input type="checkbox" class="cfwaf-country-check" value="GN"><?php WPWAF_Flags::e_img( 'GN' ); ?><div><div class="cfwaf-zone-name">Guinea</div><div class="cfwaf-zone-plan">GN</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="GW"><input type="checkbox" class="cfwaf-country-check" value="GW"><?php WPWAF_Flags::e_img( 'GW' ); ?><div><div class="cfwaf-zone-name">Guinea-Bissau</div><div class="cfwaf-zone-plan">GW</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="GY"><input type="checkbox" class="cfwaf-country-check" value="GY"><?php WPWAF_Flags::e_img( 'GY' ); ?><div><div class="cfwaf-zone-name">Guyana</div><div class="cfwaf-zone-plan">GY</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="HT"><input type="checkbox" class="cfwaf-country-check" value="HT"><?php WPWAF_Flags::e_img( 'HT' ); ?><div><div class="cfwaf-zone-name">Haiti</div><div class="cfwaf-zone-plan">HT</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="HN"><input type="checkbox" class="cfwaf-country-check" value="HN"><?php WPWAF_Flags::e_img( 'HN' ); ?><div><div class="cfwaf-zone-name">Honduras</div><div class="cfwaf-zone-plan">HN</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="HK"><input type="checkbox" class="cfwaf-country-check" value="HK"><?php WPWAF_Flags::e_img( 'HK' ); ?><div><div class="cfwaf-zone-name">Hong Kong</div><div class="cfwaf-zone-plan">HK</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="HU"><input type="checkbox" class="cfwaf-country-check" value="HU"><?php WPWAF_Flags::e_img( 'HU' ); ?><div><div class="cfwaf-zone-name">Hungary</div><div class="cfwaf-zone-plan">HU</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="IS"><input type="checkbox" class="cfwaf-country-check" value="IS"><?php WPWAF_Flags::e_img( 'IS' ); ?><div><div class="cfwaf-zone-name">Iceland</div><div class="cfwaf-zone-plan">IS</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="IN"><input type="checkbox" class="cfwaf-country-check" value="IN"><?php WPWAF_Flags::e_img( 'IN' ); ?><div><div class="cfwaf-zone-name">India</div><div class="cfwaf-zone-plan">IN</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="ID"><input type="checkbox" class="cfwaf-country-check" value="ID"><?php WPWAF_Flags::e_img( 'ID' ); ?><div><div class="cfwaf-zone-name">Indonesia</div><div class="cfwaf-zone-plan">ID</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="IR"><input type="checkbox" class="cfwaf-country-check" value="IR"><?php WPWAF_Flags::e_img( 'IR' ); ?><div><div class="cfwaf-zone-name">Iran</div><div class="cfwaf-zone-plan">IR</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="IQ"><input type="checkbox" class="cfwaf-country-check" value="IQ"><?php WPWAF_Flags::e_img( 'IQ' ); ?><div><div class="cfwaf-zone-name">Iraq</div><div class="cfwaf-zone-plan">IQ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="IE"><input type="checkbox" class="cfwaf-country-check" value="IE"><?php WPWAF_Flags::e_img( 'IE' ); ?><div><div class="cfwaf-zone-name">Ireland</div><div class="cfwaf-zone-plan">IE</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="IL"><input type="checkbox" class="cfwaf-country-check" value="IL"><?php WPWAF_Flags::e_img( 'IL' ); ?><div><div class="cfwaf-zone-name">Israel</div><div class="cfwaf-zone-plan">IL</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="IT"><input type="checkbox" class="cfwaf-country-check" value="IT"><?php WPWAF_Flags::e_img( 'IT' ); ?><div><div class="cfwaf-zone-name">Italy</div><div class="cfwaf-zone-plan">IT</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="JM"><input type="checkbox" class="cfwaf-country-check" value="JM"><?php WPWAF_Flags::e_img( 'JM' ); ?><div><div class="cfwaf-zone-name">Jamaica</div><div class="cfwaf-zone-plan">JM</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="JP"><input type="checkbox" class="cfwaf-country-check" value="JP"><?php WPWAF_Flags::e_img( 'JP' ); ?><div><div class="cfwaf-zone-name">Japan</div><div class="cfwaf-zone-plan">JP</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="JO"><input type="checkbox" class="cfwaf-country-check" value="JO"><?php WPWAF_Flags::e_img( 'JO' ); ?><div><div class="cfwaf-zone-name">Jordan</div><div class="cfwaf-zone-plan">JO</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="KZ"><input type="checkbox" class="cfwaf-country-check" value="KZ"><?php WPWAF_Flags::e_img( 'KZ' ); ?><div><div class="cfwaf-zone-name">Kazakhstan</div><div class="cfwaf-zone-plan">KZ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="KE"><input type="checkbox" class="cfwaf-country-check" value="KE"><?php WPWAF_Flags::e_img( 'KE' ); ?><div><div class="cfwaf-zone-name">Kenya</div><div class="cfwaf-zone-plan">KE</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="KI"><input type="checkbox" class="cfwaf-country-check" value="KI"><?php WPWAF_Flags::e_img( 'KI' ); ?><div><div class="cfwaf-zone-name">Kiribati</div><div class="cfwaf-zone-plan">KI</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="KW"><input type="checkbox" class="cfwaf-country-check" value="KW"><?php WPWAF_Flags::e_img( 'KW' ); ?><div><div class="cfwaf-zone-name">Kuwait</div><div class="cfwaf-zone-plan">KW</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="KG"><input type="checkbox" class="cfwaf-country-check" value="KG"><?php WPWAF_Flags::e_img( 'KG' ); ?><div><div class="cfwaf-zone-name">Kyrgyzstan</div><div class="cfwaf-zone-plan">KG</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="LA"><input type="checkbox" class="cfwaf-country-check" value="LA"><?php WPWAF_Flags::e_img( 'LA' ); ?><div><div class="cfwaf-zone-name">Laos</div><div class="cfwaf-zone-plan">LA</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="LV"><input type="checkbox" class="cfwaf-country-check" value="LV"><?php WPWAF_Flags::e_img( 'LV' ); ?><div><div class="cfwaf-zone-name">Latvia</div><div class="cfwaf-zone-plan">LV</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="LB"><input type="checkbox" class="cfwaf-country-check" value="LB"><?php WPWAF_Flags::e_img( 'LB' ); ?><div><div class="cfwaf-zone-name">Lebanon</div><div class="cfwaf-zone-plan">LB</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="LS"><input type="checkbox" class="cfwaf-country-check" value="LS"><?php WPWAF_Flags::e_img( 'LS' ); ?><div><div class="cfwaf-zone-name">Lesotho</div><div class="cfwaf-zone-plan">LS</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="LR"><input type="checkbox" class="cfwaf-country-check" value="LR"><?php WPWAF_Flags::e_img( 'LR' ); ?><div><div class="cfwaf-zone-name">Liberia</div><div class="cfwaf-zone-plan">LR</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="LY"><input type="checkbox" class="cfwaf-country-check" value="LY"><?php WPWAF_Flags::e_img( 'LY' ); ?><div><div class="cfwaf-zone-name">Libya</div><div class="cfwaf-zone-plan">LY</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="LI"><input type="checkbox" class="cfwaf-country-check" value="LI"><?php WPWAF_Flags::e_img( 'LI' ); ?><div><div class="cfwaf-zone-name">Liechtenstein</div><div class="cfwaf-zone-plan">LI</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="LT"><input type="checkbox" class="cfwaf-country-check" value="LT"><?php WPWAF_Flags::e_img( 'LT' ); ?><div><div class="cfwaf-zone-name">Lithuania</div><div class="cfwaf-zone-plan">LT</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="LU"><input type="checkbox" class="cfwaf-country-check" value="LU"><?php WPWAF_Flags::e_img( 'LU' ); ?><div><div class="cfwaf-zone-name">Luxembourg</div><div class="cfwaf-zone-plan">LU</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MG"><input type="checkbox" class="cfwaf-country-check" value="MG"><?php WPWAF_Flags::e_img( 'MG' ); ?><div><div class="cfwaf-zone-name">Madagascar</div><div class="cfwaf-zone-plan">MG</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MW"><input type="checkbox" class="cfwaf-country-check" value="MW"><?php WPWAF_Flags::e_img( 'MW' ); ?><div><div class="cfwaf-zone-name">Malawi</div><div class="cfwaf-zone-plan">MW</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MY"><input type="checkbox" class="cfwaf-country-check" value="MY"><?php WPWAF_Flags::e_img( 'MY' ); ?><div><div class="cfwaf-zone-name">Malaysia</div><div class="cfwaf-zone-plan">MY</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MV"><input type="checkbox" class="cfwaf-country-check" value="MV"><?php WPWAF_Flags::e_img( 'MV' ); ?><div><div class="cfwaf-zone-name">Maldives</div><div class="cfwaf-zone-plan">MV</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="ML"><input type="checkbox" class="cfwaf-country-check" value="ML"><?php WPWAF_Flags::e_img( 'ML' ); ?><div><div class="cfwaf-zone-name">Mali</div><div class="cfwaf-zone-plan">ML</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MT"><input type="checkbox" class="cfwaf-country-check" value="MT"><?php WPWAF_Flags::e_img( 'MT' ); ?><div><div class="cfwaf-zone-name">Malta</div><div class="cfwaf-zone-plan">MT</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MH"><input type="checkbox" class="cfwaf-country-check" value="MH"><?php WPWAF_Flags::e_img( 'MH' ); ?><div><div class="cfwaf-zone-name">Marshall Islands</div><div class="cfwaf-zone-plan">MH</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MR"><input type="checkbox" class="cfwaf-country-check" value="MR"><?php WPWAF_Flags::e_img( 'MR' ); ?><div><div class="cfwaf-zone-name">Mauritania</div><div class="cfwaf-zone-plan">MR</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MU"><input type="checkbox" class="cfwaf-country-check" value="MU"><?php WPWAF_Flags::e_img( 'MU' ); ?><div><div class="cfwaf-zone-name">Mauritius</div><div class="cfwaf-zone-plan">MU</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MX"><input type="checkbox" class="cfwaf-country-check" value="MX"><?php WPWAF_Flags::e_img( 'MX' ); ?><div><div class="cfwaf-zone-name">Mexico</div><div class="cfwaf-zone-plan">MX</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="FM"><input type="checkbox" class="cfwaf-country-check" value="FM"><?php WPWAF_Flags::e_img( 'FM' ); ?><div><div class="cfwaf-zone-name">Micronesia</div><div class="cfwaf-zone-plan">FM</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MD"><input type="checkbox" class="cfwaf-country-check" value="MD"><?php WPWAF_Flags::e_img( 'MD' ); ?><div><div class="cfwaf-zone-name">Moldova</div><div class="cfwaf-zone-plan">MD</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MC"><input type="checkbox" class="cfwaf-country-check" value="MC"><?php WPWAF_Flags::e_img( 'MC' ); ?><div><div class="cfwaf-zone-name">Monaco</div><div class="cfwaf-zone-plan">MC</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MN"><input type="checkbox" class="cfwaf-country-check" value="MN"><?php WPWAF_Flags::e_img( 'MN' ); ?><div><div class="cfwaf-zone-name">Mongolia</div><div class="cfwaf-zone-plan">MN</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="ME"><input type="checkbox" class="cfwaf-country-check" value="ME"><?php WPWAF_Flags::e_img( 'ME' ); ?><div><div class="cfwaf-zone-name">Montenegro</div><div class="cfwaf-zone-plan">ME</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MA"><input type="checkbox" class="cfwaf-country-check" value="MA"><?php WPWAF_Flags::e_img( 'MA' ); ?><div><div class="cfwaf-zone-name">Morocco</div><div class="cfwaf-zone-plan">MA</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MZ"><input type="checkbox" class="cfwaf-country-check" value="MZ"><?php WPWAF_Flags::e_img( 'MZ' ); ?><div><div class="cfwaf-zone-name">Mozambique</div><div class="cfwaf-zone-plan">MZ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MM"><input type="checkbox" class="cfwaf-country-check" value="MM"><?php WPWAF_Flags::e_img( 'MM' ); ?><div><div class="cfwaf-zone-name">Myanmar</div><div class="cfwaf-zone-plan">MM</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="NA"><input type="checkbox" class="cfwaf-country-check" value="NA"><?php WPWAF_Flags::e_img( 'NA' ); ?><div><div class="cfwaf-zone-name">Namibia</div><div class="cfwaf-zone-plan">NA</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="NR"><input type="checkbox" class="cfwaf-country-check" value="NR"><?php WPWAF_Flags::e_img( 'NR' ); ?><div><div class="cfwaf-zone-name">Nauru</div><div class="cfwaf-zone-plan">NR</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="NP"><input type="checkbox" class="cfwaf-country-check" value="NP"><?php WPWAF_Flags::e_img( 'NP' ); ?><div><div class="cfwaf-zone-name">Nepal</div><div class="cfwaf-zone-plan">NP</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="NL"><input type="checkbox" class="cfwaf-country-check" value="NL"><?php WPWAF_Flags::e_img( 'NL' ); ?><div><div class="cfwaf-zone-name">Netherlands</div><div class="cfwaf-zone-plan">NL</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="NZ"><input type="checkbox" class="cfwaf-country-check" value="NZ"><?php WPWAF_Flags::e_img( 'NZ' ); ?><div><div class="cfwaf-zone-name">New Zealand</div><div class="cfwaf-zone-plan">NZ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="NI"><input type="checkbox" class="cfwaf-country-check" value="NI"><?php WPWAF_Flags::e_img( 'NI' ); ?><div><div class="cfwaf-zone-name">Nicaragua</div><div class="cfwaf-zone-plan">NI</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="NE"><input type="checkbox" class="cfwaf-country-check" value="NE"><?php WPWAF_Flags::e_img( 'NE' ); ?><div><div class="cfwaf-zone-name">Niger</div><div class="cfwaf-zone-plan">NE</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="NG"><input type="checkbox" class="cfwaf-country-check" value="NG"><?php WPWAF_Flags::e_img( 'NG' ); ?><div><div class="cfwaf-zone-name">Nigeria</div><div class="cfwaf-zone-plan">NG</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="KP"><input type="checkbox" class="cfwaf-country-check" value="KP"><?php WPWAF_Flags::e_img( 'KP' ); ?><div><div class="cfwaf-zone-name">North Korea</div><div class="cfwaf-zone-plan">KP</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="MK"><input type="checkbox" class="cfwaf-country-check" value="MK"><?php WPWAF_Flags::e_img( 'MK' ); ?><div><div class="cfwaf-zone-name">North Macedonia</div><div class="cfwaf-zone-plan">MK</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="NO"><input type="checkbox" class="cfwaf-country-check" value="NO"><?php WPWAF_Flags::e_img( 'NO' ); ?><div><div class="cfwaf-zone-name">Norway</div><div class="cfwaf-zone-plan">NO</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="OM"><input type="checkbox" class="cfwaf-country-check" value="OM"><?php WPWAF_Flags::e_img( 'OM' ); ?><div><div class="cfwaf-zone-name">Oman</div><div class="cfwaf-zone-plan">OM</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="PK"><input type="checkbox" class="cfwaf-country-check" value="PK"><?php WPWAF_Flags::e_img( 'PK' ); ?><div><div class="cfwaf-zone-name">Pakistan</div><div class="cfwaf-zone-plan">PK</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="PW"><input type="checkbox" class="cfwaf-country-check" value="PW"><?php WPWAF_Flags::e_img( 'PW' ); ?><div><div class="cfwaf-zone-name">Palau</div><div class="cfwaf-zone-plan">PW</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="PS"><input type="checkbox" class="cfwaf-country-check" value="PS"><?php WPWAF_Flags::e_img( 'PS' ); ?><div><div class="cfwaf-zone-name">Palestine</div><div class="cfwaf-zone-plan">PS</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="PA"><input type="checkbox" class="cfwaf-country-check" value="PA"><?php WPWAF_Flags::e_img( 'PA' ); ?><div><div class="cfwaf-zone-name">Panama</div><div class="cfwaf-zone-plan">PA</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="PG"><input type="checkbox" class="cfwaf-country-check" value="PG"><?php WPWAF_Flags::e_img( 'PG' ); ?><div><div class="cfwaf-zone-name">Papua New Guinea</div><div class="cfwaf-zone-plan">PG</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="PY"><input type="checkbox" class="cfwaf-country-check" value="PY"><?php WPWAF_Flags::e_img( 'PY' ); ?><div><div class="cfwaf-zone-name">Paraguay</div><div class="cfwaf-zone-plan">PY</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="PE"><input type="checkbox" class="cfwaf-country-check" value="PE"><?php WPWAF_Flags::e_img( 'PE' ); ?><div><div class="cfwaf-zone-name">Peru</div><div class="cfwaf-zone-plan">PE</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="PH"><input type="checkbox" class="cfwaf-country-check" value="PH"><?php WPWAF_Flags::e_img( 'PH' ); ?><div><div class="cfwaf-zone-name">Philippines</div><div class="cfwaf-zone-plan">PH</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="PL"><input type="checkbox" class="cfwaf-country-check" value="PL"><?php WPWAF_Flags::e_img( 'PL' ); ?><div><div class="cfwaf-zone-name">Poland</div><div class="cfwaf-zone-plan">PL</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="PT"><input type="checkbox" class="cfwaf-country-check" value="PT"><?php WPWAF_Flags::e_img( 'PT' ); ?><div><div class="cfwaf-zone-name">Portugal</div><div class="cfwaf-zone-plan">PT</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="QA"><input type="checkbox" class="cfwaf-country-check" value="QA"><?php WPWAF_Flags::e_img( 'QA' ); ?><div><div class="cfwaf-zone-name">Qatar</div><div class="cfwaf-zone-plan">QA</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="RO"><input type="checkbox" class="cfwaf-country-check" value="RO"><?php WPWAF_Flags::e_img( 'RO' ); ?><div><div class="cfwaf-zone-name">Romania</div><div class="cfwaf-zone-plan">RO</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="RU"><input type="checkbox" class="cfwaf-country-check" value="RU"><?php WPWAF_Flags::e_img( 'RU' ); ?><div><div class="cfwaf-zone-name">Russia</div><div class="cfwaf-zone-plan">RU</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="RW"><input type="checkbox" class="cfwaf-country-check" value="RW"><?php WPWAF_Flags::e_img( 'RW' ); ?><div><div class="cfwaf-zone-name">Rwanda</div><div class="cfwaf-zone-plan">RW</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="KN"><input type="checkbox" class="cfwaf-country-check" value="KN"><?php WPWAF_Flags::e_img( 'KN' ); ?><div><div class="cfwaf-zone-name">Saint Kitts &amp; Nevis</div><div class="cfwaf-zone-plan">KN</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="LC"><input type="checkbox" class="cfwaf-country-check" value="LC"><?php WPWAF_Flags::e_img( 'LC' ); ?><div><div class="cfwaf-zone-name">Saint Lucia</div><div class="cfwaf-zone-plan">LC</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="VC"><input type="checkbox" class="cfwaf-country-check" value="VC"><?php WPWAF_Flags::e_img( 'VC' ); ?><div><div class="cfwaf-zone-name">Saint Vincent</div><div class="cfwaf-zone-plan">VC</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="WS"><input type="checkbox" class="cfwaf-country-check" value="WS"><?php WPWAF_Flags::e_img( 'WS' ); ?><div><div class="cfwaf-zone-name">Samoa</div><div class="cfwaf-zone-plan">WS</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SM"><input type="checkbox" class="cfwaf-country-check" value="SM"><?php WPWAF_Flags::e_img( 'SM' ); ?><div><div class="cfwaf-zone-name">San Marino</div><div class="cfwaf-zone-plan">SM</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="ST"><input type="checkbox" class="cfwaf-country-check" value="ST"><?php WPWAF_Flags::e_img( 'ST' ); ?><div><div class="cfwaf-zone-name">Sao Tome &amp; Principe</div><div class="cfwaf-zone-plan">ST</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SA"><input type="checkbox" class="cfwaf-country-check" value="SA"><?php WPWAF_Flags::e_img( 'SA' ); ?><div><div class="cfwaf-zone-name">Saudi Arabia</div><div class="cfwaf-zone-plan">SA</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SN"><input type="checkbox" class="cfwaf-country-check" value="SN"><?php WPWAF_Flags::e_img( 'SN' ); ?><div><div class="cfwaf-zone-name">Senegal</div><div class="cfwaf-zone-plan">SN</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="RS"><input type="checkbox" class="cfwaf-country-check" value="RS"><?php WPWAF_Flags::e_img( 'RS' ); ?><div><div class="cfwaf-zone-name">Serbia</div><div class="cfwaf-zone-plan">RS</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SC"><input type="checkbox" class="cfwaf-country-check" value="SC"><?php WPWAF_Flags::e_img( 'SC' ); ?><div><div class="cfwaf-zone-name">Seychelles</div><div class="cfwaf-zone-plan">SC</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SL"><input type="checkbox" class="cfwaf-country-check" value="SL"><?php WPWAF_Flags::e_img( 'SL' ); ?><div><div class="cfwaf-zone-name">Sierra Leone</div><div class="cfwaf-zone-plan">SL</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SG"><input type="checkbox" class="cfwaf-country-check" value="SG"><?php WPWAF_Flags::e_img( 'SG' ); ?><div><div class="cfwaf-zone-name">Singapore</div><div class="cfwaf-zone-plan">SG</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SK"><input type="checkbox" class="cfwaf-country-check" value="SK"><?php WPWAF_Flags::e_img( 'SK' ); ?><div><div class="cfwaf-zone-name">Slovakia</div><div class="cfwaf-zone-plan">SK</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SI"><input type="checkbox" class="cfwaf-country-check" value="SI"><?php WPWAF_Flags::e_img( 'SI' ); ?><div><div class="cfwaf-zone-name">Slovenia</div><div class="cfwaf-zone-plan">SI</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SB"><input type="checkbox" class="cfwaf-country-check" value="SB"><?php WPWAF_Flags::e_img( 'SB' ); ?><div><div class="cfwaf-zone-name">Solomon Islands</div><div class="cfwaf-zone-plan">SB</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SO"><input type="checkbox" class="cfwaf-country-check" value="SO"><?php WPWAF_Flags::e_img( 'SO' ); ?><div><div class="cfwaf-zone-name">Somalia</div><div class="cfwaf-zone-plan">SO</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="ZA"><input type="checkbox" class="cfwaf-country-check" value="ZA"><?php WPWAF_Flags::e_img( 'ZA' ); ?><div><div class="cfwaf-zone-name">South Africa</div><div class="cfwaf-zone-plan">ZA</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="KR"><input type="checkbox" class="cfwaf-country-check" value="KR"><?php WPWAF_Flags::e_img( 'KR' ); ?><div><div class="cfwaf-zone-name">South Korea</div><div class="cfwaf-zone-plan">KR</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SS"><input type="checkbox" class="cfwaf-country-check" value="SS"><?php WPWAF_Flags::e_img( 'SS' ); ?><div><div class="cfwaf-zone-name">South Sudan</div><div class="cfwaf-zone-plan">SS</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="ES"><input type="checkbox" class="cfwaf-country-check" value="ES"><?php WPWAF_Flags::e_img( 'ES' ); ?><div><div class="cfwaf-zone-name">Spain</div><div class="cfwaf-zone-plan">ES</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="LK"><input type="checkbox" class="cfwaf-country-check" value="LK"><?php WPWAF_Flags::e_img( 'LK' ); ?><div><div class="cfwaf-zone-name">Sri Lanka</div><div class="cfwaf-zone-plan">LK</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SD"><input type="checkbox" class="cfwaf-country-check" value="SD"><?php WPWAF_Flags::e_img( 'SD' ); ?><div><div class="cfwaf-zone-name">Sudan</div><div class="cfwaf-zone-plan">SD</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SR"><input type="checkbox" class="cfwaf-country-check" value="SR"><?php WPWAF_Flags::e_img( 'SR' ); ?><div><div class="cfwaf-zone-name">Suriname</div><div class="cfwaf-zone-plan">SR</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SE"><input type="checkbox" class="cfwaf-country-check" value="SE"><?php WPWAF_Flags::e_img( 'SE' ); ?><div><div class="cfwaf-zone-name">Sweden</div><div class="cfwaf-zone-plan">SE</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="CH"><input type="checkbox" class="cfwaf-country-check" value="CH"><?php WPWAF_Flags::e_img( 'CH' ); ?><div><div class="cfwaf-zone-name">Switzerland</div><div class="cfwaf-zone-plan">CH</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="SY"><input type="checkbox" class="cfwaf-country-check" value="SY"><?php WPWAF_Flags::e_img( 'SY' ); ?><div><div class="cfwaf-zone-name">Syria</div><div class="cfwaf-zone-plan">SY</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="TW"><input type="checkbox" class="cfwaf-country-check" value="TW"><?php WPWAF_Flags::e_img( 'TW' ); ?><div><div class="cfwaf-zone-name">Taiwan</div><div class="cfwaf-zone-plan">TW</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="TJ"><input type="checkbox" class="cfwaf-country-check" value="TJ"><?php WPWAF_Flags::e_img( 'TJ' ); ?><div><div class="cfwaf-zone-name">Tajikistan</div><div class="cfwaf-zone-plan">TJ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="TZ"><input type="checkbox" class="cfwaf-country-check" value="TZ"><?php WPWAF_Flags::e_img( 'TZ' ); ?><div><div class="cfwaf-zone-name">Tanzania</div><div class="cfwaf-zone-plan">TZ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="TH"><input type="checkbox" class="cfwaf-country-check" value="TH"><?php WPWAF_Flags::e_img( 'TH' ); ?><div><div class="cfwaf-zone-name">Thailand</div><div class="cfwaf-zone-plan">TH</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="TL"><input type="checkbox" class="cfwaf-country-check" value="TL"><?php WPWAF_Flags::e_img( 'TL' ); ?><div><div class="cfwaf-zone-name">Timor-Leste</div><div class="cfwaf-zone-plan">TL</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="TG"><input type="checkbox" class="cfwaf-country-check" value="TG"><?php WPWAF_Flags::e_img( 'TG' ); ?><div><div class="cfwaf-zone-name">Togo</div><div class="cfwaf-zone-plan">TG</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="TO"><input type="checkbox" class="cfwaf-country-check" value="TO"><?php WPWAF_Flags::e_img( 'TO' ); ?><div><div class="cfwaf-zone-name">Tonga</div><div class="cfwaf-zone-plan">TO</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="TT"><input type="checkbox" class="cfwaf-country-check" value="TT"><?php WPWAF_Flags::e_img( 'TT' ); ?><div><div class="cfwaf-zone-name">Trinidad &amp; Tobago</div><div class="cfwaf-zone-plan">TT</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="TN"><input type="checkbox" class="cfwaf-country-check" value="TN"><?php WPWAF_Flags::e_img( 'TN' ); ?><div><div class="cfwaf-zone-name">Tunisia</div><div class="cfwaf-zone-plan">TN</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="TR"><input type="checkbox" class="cfwaf-country-check" value="TR"><?php WPWAF_Flags::e_img( 'TR' ); ?><div><div class="cfwaf-zone-name">Turkey</div><div class="cfwaf-zone-plan">TR</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="TM"><input type="checkbox" class="cfwaf-country-check" value="TM"><?php WPWAF_Flags::e_img( 'TM' ); ?><div><div class="cfwaf-zone-name">Turkmenistan</div><div class="cfwaf-zone-plan">TM</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="TV"><input type="checkbox" class="cfwaf-country-check" value="TV"><?php WPWAF_Flags::e_img( 'TV' ); ?><div><div class="cfwaf-zone-name">Tuvalu</div><div class="cfwaf-zone-plan">TV</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="UG"><input type="checkbox" class="cfwaf-country-check" value="UG"><?php WPWAF_Flags::e_img( 'UG' ); ?><div><div class="cfwaf-zone-name">Uganda</div><div class="cfwaf-zone-plan">UG</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="UA"><input type="checkbox" class="cfwaf-country-check" value="UA"><?php WPWAF_Flags::e_img( 'UA' ); ?><div><div class="cfwaf-zone-name">Ukraine</div><div class="cfwaf-zone-plan">UA</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="AE"><input type="checkbox" class="cfwaf-country-check" value="AE"><?php WPWAF_Flags::e_img( 'AE' ); ?><div><div class="cfwaf-zone-name">United Arab Emirates</div><div class="cfwaf-zone-plan">AE</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="GB"><input type="checkbox" class="cfwaf-country-check" value="GB"><?php WPWAF_Flags::e_img( 'GB' ); ?><div><div class="cfwaf-zone-name">United Kingdom</div><div class="cfwaf-zone-plan">GB</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="US"><input type="checkbox" class="cfwaf-country-check" value="US"><?php WPWAF_Flags::e_img( 'US' ); ?><div><div class="cfwaf-zone-name">United States</div><div class="cfwaf-zone-plan">US</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="UY"><input type="checkbox" class="cfwaf-country-check" value="UY"><?php WPWAF_Flags::e_img( 'UY' ); ?><div><div class="cfwaf-zone-name">Uruguay</div><div class="cfwaf-zone-plan">UY</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="UZ"><input type="checkbox" class="cfwaf-country-check" value="UZ"><?php WPWAF_Flags::e_img( 'UZ' ); ?><div><div class="cfwaf-zone-name">Uzbekistan</div><div class="cfwaf-zone-plan">UZ</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="VU"><input type="checkbox" class="cfwaf-country-check" value="VU"><?php WPWAF_Flags::e_img( 'VU' ); ?><div><div class="cfwaf-zone-name">Vanuatu</div><div class="cfwaf-zone-plan">VU</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="VE"><input type="checkbox" class="cfwaf-country-check" value="VE"><?php WPWAF_Flags::e_img( 'VE' ); ?><div><div class="cfwaf-zone-name">Venezuela</div><div class="cfwaf-zone-plan">VE</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="VN"><input type="checkbox" class="cfwaf-country-check" value="VN"><?php WPWAF_Flags::e_img( 'VN' ); ?><div><div class="cfwaf-zone-name">Vietnam</div><div class="cfwaf-zone-plan">VN</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="YE"><input type="checkbox" class="cfwaf-country-check" value="YE"><?php WPWAF_Flags::e_img( 'YE' ); ?><div><div class="cfwaf-zone-name">Yemen</div><div class="cfwaf-zone-plan">YE</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="ZM"><input type="checkbox" class="cfwaf-country-check" value="ZM"><?php WPWAF_Flags::e_img( 'ZM' ); ?><div><div class="cfwaf-zone-name">Zambia</div><div class="cfwaf-zone-plan">ZM</div></div></div>
+					<div class="cfwaf-zone-item" data-cc="ZW"><input type="checkbox" class="cfwaf-country-check" value="ZW"><?php WPWAF_Flags::e_img( 'ZW' ); ?><div><div class="cfwaf-zone-name">Zimbabwe</div><div class="cfwaf-zone-plan">ZW</div></div></div>
 					<div id="cfwaf-country-empty" style="display:none;grid-column:1/-1;text-align:center;padding:24px;color:#6b7280;font-size:13px;">No countries match your search.</div>
 				</div>
 
@@ -911,7 +904,7 @@
 			<div class="cfwaf-deploy-panel" id="cfwaf-deploy-panel" style="display:none">
 				<div class="cfwaf-deploy-panel-header">
 					<h3><span class="dashicons dashicons-upload"></span> Select Sites to Deploy To</h3>
-					<button class="cfwaf-btn cfwaf-btn-ghost-dark" id="cfwaf-deploy-close"><?php echo WPWAF_Icons::svg( 'x' ); ?> Cancel</button>
+					<button class="cfwaf-btn cfwaf-btn-ghost-dark" id="cfwaf-deploy-close"><?php WPWAF_Icons::e_svg( 'x' ); ?> Cancel</button>
 				</div>
 
 				<div id="cfwaf-deploy-loading" class="cfwaf-loading-state">
@@ -929,6 +922,23 @@
 							<button type="button" class="cfwaf-btn cfwaf-btn-sm cfwaf-btn-danger" id="cfwaf-domain-profile-delete" title="Delete selected domain profile">Delete</button>
 						</div>
 					</div>
+					<!-- Rule check: which zones have out-of-date rules -->
+					<div class="cfwaf-rule-check" id="cfwaf-rule-check">
+						<div class="cfwaf-rule-check__bar">
+							<?php if ( count( WPWAF_Accounts::all() ) > 1 ) : ?>
+								<select id="cfwaf-check-scope" class="cfwaf-input cfwaf-rule-check__scope" aria-label="Sites to check">
+									<option value="account">This account</option>
+									<option value="all">All accounts</option>
+								</select>
+							<?php endif; ?>
+							<button type="button" class="cfwaf-btn cfwaf-btn-sm cfwaf-rule-check__run" id="cfwaf-check-sites"><?php WPWAF_Icons::e_svg( 'refresh' ); ?> Check sites</button>
+							<span class="cfwaf-rule-check__status" id="cfwaf-check-status" role="status">Compare the rules on each site with your Rule Profiles to find the sites that need a deploy.</span>
+							<button type="button" class="cfwaf-btn cfwaf-btn-sm" id="cfwaf-select-outdated" hidden></button>
+							<button type="button" class="cfwaf-btn cfwaf-btn-sm cfwaf-btn-deploy" id="cfwaf-update-sites" hidden></button>
+						</div>
+						<div class="cfwaf-rule-check__update" id="cfwaf-update-confirm" hidden></div>
+						<div class="cfwaf-rule-check__list" id="cfwaf-check-list" hidden></div>
+					</div>
 					<div class="cfwaf-deploy-toolbar">
 						<label class="cfwaf-check-label cfwaf-select-all-label">
 							<input type="checkbox" id="cfwaf-select-all-zones"> <strong>Select All Zones</strong>
@@ -944,12 +954,18 @@
 							<span><strong>Replace all custom rules in the zone</strong><span class="cfwaf-check-desc">Deletes the zone&rsquo;s other custom rules. Use it when a Free zone has no room: the Free plan allows five custom rules in total.</span></span>
 						</label>
 					</div>
+					<div class="cfwaf-preview" id="cfwaf-preview" hidden></div>
 					<div id="cfwaf-deploy-results"></div>
 					<div class="cfwaf-deploy-footer">
-						<p class="cfwaf-deploy-save-reminder"><?php echo WPWAF_Icons::svg( 'alert' ); ?> The deploy uses the settings on this screen, saved or not.</p>
-						<button class="cfwaf-btn cfwaf-btn-deploy cfwaf-btn-large" id="cfwaf-confirm-deploy" disabled>
-							<span class="dashicons dashicons-upload"></span> Deploy to Selected Zones
-						</button>
+						<p class="cfwaf-deploy-save-reminder"><?php WPWAF_Icons::e_svg( 'alert' ); ?> The deploy uses the settings on this screen, saved or not.</p>
+						<div class="cfwaf-deploy-buttons">
+							<button type="button" class="cfwaf-btn cfwaf-btn-large cfwaf-btn-preview" id="cfwaf-preview-deploy" disabled>
+								<?php WPWAF_Icons::e_svg( 'eye' ); ?> Preview changes
+							</button>
+							<button class="cfwaf-btn cfwaf-btn-deploy cfwaf-btn-large" id="cfwaf-confirm-deploy" disabled>
+								<span class="dashicons dashicons-upload"></span> Deploy to Selected Zones
+							</button>
+						</div>
 					</div>
 				</div>
 
@@ -1220,25 +1236,39 @@
 			</div>
 		</div>
 
+		<!-- TAB: Deploy history -->
+		<div class="cfwaf-tab-content" id="cfwaf-tab-history">
+			<div class="cfwaf-card">
+				<div class="cfwaf-card-header cfwaf-history-header">
+					<h2>Deploy History</h2>
+					<button type="button" class="cfwaf-btn cfwaf-btn-sm" id="cfwaf-history-refresh"><?php WPWAF_Icons::e_svg( 'refresh' ); ?> Refresh</button>
+				</div>
+				<div class="cfwaf-card-body">
+					<p class="cfwaf-hint">Every deploy, update and undo from this site: when, who, which Rule Profile and the result for each site. The last deploy to a site can be undone, which puts back the rules it had before.</p>
+					<div id="cfwaf-history-list" aria-live="polite"></div>
+				</div>
+			</div>
+		</div>
+
 		<!-- Credits -->
 		<div class="cfwaf-credits">
 			<div class="cfwaf-credits-inner">
 				<div class="cfwaf-credits-col">
 					<h4>Additional Resources</h4>
 					<ul>
-						<li><a href="https://developers.cloudflare.com/waf/custom-rules/" target="_blank">Custom Rules Documentation</a></li>
-						<li><a href="https://developers.cloudflare.com/ruleset-engine/rules-language/" target="_blank">Rules Language Reference</a></li>
-						<li><a href="https://developers.cloudflare.com/bots/concepts/bot/" target="_blank">Verified Bot Categories</a></li>
-						<li><a href="https://radar.cloudflare.com/traffic/verified-bots" target="_blank">Cloudflare Radar &amp; Verified Bots</a></li>
-						<li><a href="https://github.com/jaimealnassim/wpwafmanager" target="_blank">Plugin on GitHub</a></li>
+						<li><a href="https://developers.cloudflare.com/waf/custom-rules/" target="_blank" rel="noopener noreferrer">Custom Rules Documentation</a></li>
+						<li><a href="https://developers.cloudflare.com/ruleset-engine/rules-language/" target="_blank" rel="noopener noreferrer">Rules Language Reference</a></li>
+						<li><a href="https://developers.cloudflare.com/bots/concepts/bot/" target="_blank" rel="noopener noreferrer">Verified Bot Categories</a></li>
+						<li><a href="https://radar.cloudflare.com/traffic/verified-bots" target="_blank" rel="noopener noreferrer">Cloudflare Radar &amp; Verified Bots</a></li>
+						<li><a href="https://github.com/jaimealnassim/wpwafmanager" target="_blank" rel="noopener noreferrer">Plugin on GitHub</a></li>
 					</ul>
 				</div>
 				<div class="cfwaf-credits-col">
 					<h4>Credits</h4>
 					<ul>
-						<li><a href="https://webagencyhero.com/" target="_blank"><strong>WebAgencyHero</strong></a>: Troy Glancy, for creating the original &ldquo;5 Cloudflare WAF rules&rdquo; that formed the foundation of this tool.</li>
-						<li><strong>URSA6</strong>: Michael Bourne, for building <a href="https://wafrules.com" target="_blank">wafrules.com</a> and making broad changes and security adjustments to the rules.</li>
-						<li><a href="https://www.nahnuplugins.com" target="_blank"><strong>Nahnu Plugins</strong></a>: plugin development, UI enhancements, country picker, and one-click API deployment.</li>
+						<li><a href="https://webagencyhero.com/" target="_blank" rel="noopener noreferrer"><strong>WebAgencyHero</strong></a>: Troy Glancy, for creating the original &ldquo;5 Cloudflare WAF rules&rdquo; that formed the foundation of this tool.</li>
+						<li><strong>URSA6</strong>: Michael Bourne, for building <a href="https://wafrules.com" target="_blank" rel="noopener noreferrer">wafrules.com</a> and making broad changes and security adjustments to the rules.</li>
+						<li><a href="https://www.nahnuplugins.com" target="_blank" rel="noopener noreferrer"><strong>Nahnu Plugins</strong></a>: plugin development, UI enhancements, country picker, and one-click API deployment.</li>
 					</ul>
 				</div>
 				<div class="cfwaf-credits-disclaimer">
@@ -1250,27 +1280,27 @@
 
 	</div><!-- /cfwaf-body -->
 </div><!-- /cfwaf-wrap -->
-<script>
-/* Inline cfWAF data */
-window.cfWAF = <?php
-	$saved_settings = WPWAF_Rule_Builder::sanitize_settings( WPWAF_Profiles::active_settings() );
-	$active     = WPWAF_Accounts::active();
-	$has_creds  = false;
-	if ( $active ) {
-		$m = $active['auth_method'] ?? 'token';
-		$has_creds = $m === 'key'
-			? ( ! empty( $active['email'] ) && ! empty( $active['api_key'] ) )
-			: ! empty( $active['api_token'] );
-	}
-	echo wp_json_encode( [
-		'ajax_url'          => admin_url( 'admin-ajax.php' ),
-		'nonce'             => wp_create_nonce( 'wpwaf_nonce' ),
-		'settings'          => $saved_settings,
-		'defaults'          => WPWAF_Rule_Builder::default_settings(),
-		'has_creds'         => $has_creds,
-		'expires_at'        => (int) ( $active['expires_at'] ?? 0 ),
-		'accounts'          => WPWAF_Accounts::for_js(),
-		'active_id'         => WPWAF_Accounts::active_id(),
+<?php
+$saved_settings = WPWAF_Rule_Builder::sanitize_settings( WPWAF_Profiles::active_settings() );
+$active     = WPWAF_Accounts::active();
+$has_creds  = false;
+if ( $active ) {
+	$m = $active['auth_method'] ?? 'token';
+	$has_creds = $m === 'key'
+		? ( ! empty( $active['email'] ) && ! empty( $active['api_key'] ) )
+		: ! empty( $active['api_token'] );
+}
+WPWAF_Admin::page_script(
+	'main',
+	[
+		'ajax_url'                 => admin_url( 'admin-ajax.php' ),
+		'nonce'                    => wp_create_nonce( 'wpwaf_nonce' ),
+		'settings'                 => $saved_settings,
+		'defaults'                 => WPWAF_Rule_Builder::default_settings(),
+		'has_creds'                => $has_creds,
+		'expires_at'               => (int) ( $active['expires_at'] ?? 0 ),
+		'accounts'                 => WPWAF_Accounts::for_js(),
+		'active_id'                => WPWAF_Accounts::active_id(),
 		'profiles'                 => WPWAF_Profiles::for_js(),
 		'active_profile_id'        => WPWAF_Profiles::active_id(),
 		'domain_profiles'          => WPWAF_Domain_Profiles::for_js(),
@@ -1278,9 +1308,10 @@ window.cfWAF = <?php
 		'flares'                   => WPWAF_Zone_Flares::for_js(),
 		'flare_presets'            => WPWAF_Zone_Flares::presets(),
 		'expression_limit'         => WPWAF_Rule_Builder::EXPRESSION_LIMIT,
+		'check_batch'              => WPWAF_Rule_Check::BATCH,
+		'last_check'               => WPWAF_Rule_Check_Daily::for_js(),
 		'version'                  => WPWAF_VERSION,
 		'rules_date'               => WPWAF_Service_IPs::RULES_DATE,
-	] );
-?>;
-<?php echo file_get_contents( WPWAF_DIR . 'assets/js/admin.js' ); ?>
-</script>
+	],
+	'cfWAF'
+);

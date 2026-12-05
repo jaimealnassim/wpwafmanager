@@ -53,7 +53,22 @@ function country(code){
 function flagIcon(r){ return window.wpwafFlag ? window.wpwafFlag(r.key, true) : ''; }
 // Friendlier names for Cloudflare's IP class and threat labels; unknown values show as sent.
 const IP_CLASS = {clean:'Clean', badHost:'Known bad host', tor:'Tor', searchEngine:'Search engine', whitelist:'Allowlisted', greylist:'Greylisted', monitoringService:'Monitoring service', securityScanner:'Security scanner', backupService:'Backup service', mobilePlatform:'Mobile platform', noRecord:'No record', unknown:'Unknown'};
-const THREAT = {'bad.ip':'Bad IP reputation', 'user.ban.ip':'Blocked by your IP rules'};
+const THREAT = {
+  'bad.ip':'Bad IP reputation', 'bic.ban.unknown':'Browser integrity check', 'hot.ban.unknown':'Hotlink protection',
+  'macro.chl.captchaFail':'Failed a CAPTCHA', 'macro.chl.captchaErr':'CAPTCHA error', 'macro.chl.captchaNew':'Shown a CAPTCHA',
+  'macro.chl.jschlFail':'Failed a JavaScript challenge', 'macro.chl.jschlErr':'JavaScript challenge error', 'macro.chl.jschlNew':'Shown a JavaScript challenge',
+  'user.ban.ip':'Blocked by your IP rules', 'user.ban.ipr16':'Blocked by your IP range rules', 'user.ban.ipr24':'Blocked by your IP range rules',
+  'user.ban.ctry':'Blocked by your country rules', 'user.ban.asn':'Blocked by your network (ASN) rules'
+};
+// Threat labels Cloudflare sends as source.action.detail, such as "bic.ban.unknown".
+const THREAT_SOURCE = {bic:'Browser integrity check', hot:'Hotlink protection', macro:'Challenge', user:'Your rules', bad:'IP reputation', ddos:'DDoS protection'};
+function threatName(key){
+  if (THREAT[key]) return THREAT[key];
+  const p = String(key || '').split('.');
+  const src = THREAT_SOURCE[p[0]];
+  if (!src) return key;
+  return src + (p[1] === 'ban' ? ': blocked' : p[1] === 'chl' ? ': challenged' : '');
+}
 function tLabel(t, gran, short){
   if (!t) return '';
   const d = new Date(gran === 'hour' ? t : t + 'T00:00:00Z');
@@ -271,7 +286,7 @@ function render(){
         + card('Encryption and IP types', 'TLS versions and visitor network types', bars(tr.tls, {label:r => r.key === 'none' ? 'Not encrypted' : r.key}) + '<div style="margin-top:12px;">' + bars(tr.ip_classes, {label:r => IP_CLASS[r.key] || r.key}) + '</div>')
         + '</div>';
       if ((tr.threat_types || []).length){
-        html += '<div class="cfwaf-zd-grid3" style="margin-top:14px;">' + card('Threat types', 'How Cloudflare classified threats', bars(tr.threat_types, {red:true, label:r => THREAT[r.key] || r.key})) + '</div>';
+        html += '<div class="cfwaf-zd-grid3" style="margin-top:14px;">' + card('Threat types', 'How Cloudflare classified threats', bars(tr.threat_types, {red:true, label:r => threatName(r.key)})) + '</div>';
       }
     }
   } else {
@@ -303,7 +318,7 @@ function render(){
       + card('Events over time', full(sec.total) + ' firewall events in this period', '<div class="cfwaf-zd-chart" data-chart="sec"></div>', {table:'sec'})
       + card('What happened', 'Events by action', bars(sec.by_action, {value:'count', label:r => ACTIONS[r.key] || r.key, red:true}))
       + '</div><div class="cfwaf-zd-grid3" style="margin-top:14px;">'
-      + card('Which feature acted', 'Events by Cloudflare security feature', bars(sec.by_source, {value:'count'}))
+      + card('Which feature acted', 'Events by Cloudflare security feature', bars(sec.by_source, {value:'count', label:r => r.label || r.key}))
       + card('Top paths', 'Most targeted paths', bars(sec.by_path, {value:'count', mono:true}))
       + card('Top IP addresses', 'Most active sources', bars(sec.by_ip, {value:'count', mono:true}))
       + card('Countries', 'Events by country', bars(sec.by_country, {value:'count', label:r => country(r.key), icon:flagIcon}))

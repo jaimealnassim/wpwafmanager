@@ -109,10 +109,14 @@ class WPWAF_Profiles {
 	 * only id, name, and notes are exposed to the frontend.
 	 */
 	public static function for_js(): array {
-		return array_values( array_map( fn( $p ) => [
-			'id'    => $p['id'],
-			'name'  => $p['name'],
-			'notes' => $p['notes'] ?? '',
-		], self::all() ) );
+		$out = [];
+		foreach ( self::all() as $key => $p ) {
+			$out[] = [
+				'id'    => (string) ( $p['id'] ?? $key ),
+				'name'  => (string) ( $p['name'] ?? $key ),
+				'notes' => (string) ( $p['notes'] ?? '' ),
+			];
+		}
+		return $out;
 	}
 }

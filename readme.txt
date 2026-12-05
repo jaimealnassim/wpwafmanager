@@ -4,7 +4,7 @@ Tags: waf, firewall, cloudflare, security, turnstile
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.0.26
+Stable tag: 1.0.28
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -28,6 +28,10 @@ Additional: live expression preview with a 4,096 character check, multi-zone dep
 
 * **Rule Profiles**: save complete rule configurations under a name, with notes, and switch between them in one click (up to 10)
 * **Domain Profiles**: save groups of zones and select them all before a deploy in one click (up to 10)
+* **Check sites**: compare the rules on every site, in every connected account, with your Rule Profiles, see which sites are out of date and why, and update each with its own Rule Profile in one click
+* **Daily check**: check every site once a day and get an email when one needs a deploy
+* **Preview and undo**: see what a deploy would change on each site before you run it, and undo the last deploy on a site
+* **Deploy history**: who deployed which Rule Profile to which site, and when
 
 = Zones =
 
@@ -177,6 +181,17 @@ Manage Cloudflare Email Routing (free on all plans) without leaving WordPress:
 * Menu visibility: hide Security Events, Email Routing, or the dashboard widget
 * Keep data on uninstall toggle (on by default)
 * Test Connection: verify API credentials instantly
+* AI & MCP: read and change, read only, or off
+
+= AI & MCP (WordPress Abilities API) =
+
+On WordPress 6.9 or later, WP WAF Manager registers 19 abilities with the WordPress Abilities API, so AI tools and MCP plugins can use it. With the MCP Adapter plugin active, they are also listed as tools on a WP WAF Manager MCP server at /wp-json/wpwafmanager/mcp.
+
+* Read: overview, zones, WAF rule settings and expressions, deployed rules, which zones have out-of-date rules, the deploy history, zone settings, analytics, security events, IP Access Rules, DNS records
+* Change: deploy WAF rules (any Rule Profile, with a dry run to preview), undo a deploy, change rule settings, purge cache, change a zone setting (such as I'm Under Attack mode), add or remove IP Access Rules, refresh analytics
+* Zones can be given by ID or domain name
+* Abilities run as the signed-in user, who needs the same access as the plugin's screens
+* Settings > AI & MCP: read and change, read only, or off
 
 = Multi-Account Support =
 
@@ -240,6 +255,10 @@ Credentials are encrypted at rest with libsodium using a key derived from your s
 
 Yes. Use the multi-account feature to connect each client's Cloudflare account and switch between them from the WAF Rules page. Rule Profiles, Domain Profiles and zone flares make it quick to deploy the right rules to the right group of sites.
 
+= Can AI tools and MCP clients use the plugin? =
+
+Yes, on WordPress 6.9 or later. Install the MCP Adapter plugin and connect your MCP client to /wp-json/wpwafmanager/mcp with an application password for a user who can use WP WAF Manager. Settings > AI & MCP can limit AI tools to reading, or turn them off.
+
 = What happens when I delete the plugin? =
 
 By default, all data is kept (safe for testing or temporary removal). To have all plugin data removed on delete, go to Settings and disable "Keep data on uninstall" before deleting.
@@ -257,6 +276,15 @@ Zone Status starts with no zones selected and auto-sync off. This prevents surpr
 Full changelog at https://www.wpwafmanager.com/changelog/
 
 == Upgrade Notice ==
+
+= 1.0.28 =
+Check sites finds the sites with out-of-date WAF rules in every connected account and updates each with its own Rule Profile. Also adds a deploy preview, undo, a deploy history and an optional daily check with email. Nothing to redeploy for the update itself.
+
+= 1.0.27.1 =
+Fixes the admin bar purge label, shows plain names on the zone detail, Security Events and Security Insights screens, and tidies the dashboard widget title. Nothing to redeploy.
+
+= 1.0.27 =
+Adds AI and MCP support through the WordPress Abilities API (Settings > AI & MCP), and brings the code up to WordPress.org review standards. No rule changes and nothing to redeploy.
 
 = 1.0.26 =
 WAF rules updated to the October 24, 2026 wafrules.com release: curl blocking in Rule 2, three attack hosting networks in Rule 3 and the latest WP Umbrella IPs. Saved settings are updated automatically. Redeploy to your zones to apply them.

@@ -29,6 +29,10 @@ Five pre-configured, battle-tested security rules deployable in one click, based
 - Saved settings from older versions are moved to the new rule layout automatically
 - Rule Profiles: save complete configurations under a name, with notes, and switch in one click
 - Domain Profiles: save groups of zones and select them all before a deploy in one click
+- Check sites: compare the rules on every site, in every connected account, with your Rule Profiles, see which sites are out of date and why, and update each with its own Rule Profile in one click
+- Daily check: check every site once a day and get an email when one needs a deploy
+- Preview and undo: see what a deploy would change on each site before you run it, and undo the last deploy on a site
+- Deploy history: who deployed which Rule Profile to which site, and when
 - Live expression preview before deployment
 - Deploy to one zone, a selection, or all zones at once. Deploys replace only the plugin's rules and keep other custom rules on the zone, or replace all custom rules when you choose
 - Each rule is checked against Cloudflare's 4,096 character expression limit before deploy
@@ -162,6 +166,34 @@ Manage Cloudflare Email Routing (free on all plans) directly from WordPress:
 - **Menu Display**: show/hide Security Events, Email Routing, and the WP Dashboard widget
 - **Keep data on uninstall**: on by default; when off, all plugin data is removed on plugin delete
 - **Test Connection**: verify API credentials are working, shows account name and zone count
+- **AI & MCP**: offer the abilities for reading and changes, for reading only, or not at all
+
+### AI & MCP (WordPress Abilities API)
+
+On WordPress 6.9 or later, the plugin registers 19 abilities in the `wpwafmanager` category, marked public so the core REST API (`/wp-json/wp-abilities/v1`) and MCP plugins can use them. With the [MCP Adapter](https://wordpress.org/plugins/mcp-adapter/) active, they are also listed as tools on a dedicated MCP server at `/wp-json/wpwafmanager/mcp` (the adapter's default server reaches them through its discover and execute tools).
+
+| Ability | Does |
+|---|---|
+| `get-overview` | Version, accounts (labels and IDs only), active Rule Profile, which rules are on, analytics sync time |
+| `list-zones` | Active zones with ID, name, plan and account |
+| `get-waf-rules` | Saved rule settings and the five built rules; previews changes without saving |
+| `get-zone-rules` | Custom rules deployed on a zone, marking the plugin's own |
+| `check-waf-rules` | Which zones have out-of-date rules: compares each zone with every Rule Profile and says why it differs |
+| `get-deploy-history` | Deploys, updates and undos from this site: when, who, which Rule Profile and the result per zone |
+| `get-zone-settings` | Security level, SSL, cache and other zone settings |
+| `get-zone-analytics` | Synced traffic totals per zone |
+| `get-security-events` | Recent firewall events on a zone |
+| `list-ip-access-rules` | Account-level IP Access Rules |
+| `list-dns-records` | A zone's DNS records |
+| `deploy-waf-rules` | Deploy the active or a named Rule Profile to zones (other custom rules kept unless `replace_all`); `dry_run` shows what would change |
+| `undo-waf-deploy` | Undo the last deploy on zones: the rules they had before come back |
+| `update-waf-rule-settings` | Change rule options, merged over the saved ones |
+| `purge-cache` | Purge everything, URLs, hostnames, prefixes or tags |
+| `update-zone-setting` | Change one zone setting, such as I'm Under Attack mode |
+| `create-ip-access-rule` / `delete-ip-access-rule` | Add or remove an IP Access Rule |
+| `sync-zone-analytics` | Refresh the analytics |
+
+Zones can be given by ID or domain name (a subdomain finds its zone). Every ability checks the same access as the plugin's screens (minimum role and the user allowlist), carries read-only, destructive and idempotent annotations, and validates input and output against JSON Schema. **Settings → AI & MCP** offers read and change, read only, or off.
 
 ### Multi-Account Support
 
@@ -283,7 +315,10 @@ wpwafmanager/
 │   ├── css/admin.css                   Core admin UI styles
 │   ├── css/layout.css                  Shared page frame for every screen
 │   ├── css/mobile.css                  Responsive breakpoints (900/660/480px)
+│   ├── css/pages/                      One stylesheet per screen, enqueued on that screen
 │   ├── js/admin.js                     WAF rules page: vanilla JS, no jQuery dependency
+│   ├── js/pages/                       One script per screen; PHP values arrive as JSON (wpwafPage)
+│   ├── js/icons.js, js/flags.js        SVG icon and country flag helpers
 │   └── js/touch.js                     Swipe/touch utilities for mobile tab navigation
 └── includes/
     ├── class-cloudflare-api.php        REST + GraphQL API wrapper (all Cloudflare calls)
@@ -294,6 +329,7 @@ wpwafmanager/
     ├── class-settings.php              Plugin-wide settings (roles, toggles, admin bar config)
     ├── class-admin.php                 Admin menu registration, asset enqueuing, dashboard widget
     ├── class-ajax.php                  Core wp_ajax_* handlers
+    ├── class-abilities.php             WordPress Abilities API and MCP server (AI tools)
     ├── class-analytics.php             Plan-aware zone analytics (GraphQL) for the detail view and reports
     ├── class-reports.php               Clients, white-label report emails and monthly scheduling
     ├── class-module.php                Shared base for feature modules (security checks, API calls, errors)

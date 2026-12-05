@@ -42,6 +42,8 @@ wireToggle('st-admin-bar-enabled', 'st-admin-bar-enabled-lbl', 'Enabled', 'Disab
   ['st-row-zone','st-row-purge-action'], []);
 wireToggle('st-analytics-auto-sync', 'st-analytics-auto-sync-lbl', 'Enabled', 'Disabled',
   ['st-row-interval'], []);
+wireToggle('st-rule-check-daily', 'st-rule-check-daily-lbl', 'Enabled', 'Disabled',
+  ['st-row-rule-check-email'], []);
 wireToggle('st-keep-data', 'st-keep-data-lbl', 'Keep data', 'Delete data on uninstall');
 wireToggle('st-hide-security-events', 'st-hide-security-events-lbl', 'Hidden', 'Visible');
 wireToggle('st-dashboard-widget',     'st-dashboard-widget-lbl',     'Visible','Hidden');
@@ -113,7 +115,8 @@ qs('#wpwaf-st-save')?.addEventListener('click', function(){
   const settings = {
     admin_bar_enabled:    qs('#st-admin-bar-enabled')?.checked ? '1' : '0',
     admin_bar_zone_id:    zoneSel?.value || '',
-    admin_bar_zone_name:  selectedOpt?.dataset.name || selectedOpt?.textContent?.split(' [')[0] || '',
+    // No zone picked: no name, or the admin bar would show the placeholder text.
+    admin_bar_zone_name:  zoneSel?.value ? ( selectedOpt?.dataset.name || selectedOpt?.textContent?.split(' [')[0] || '' ) : '',
     admin_bar_purge_all:  qs('#st-admin-bar-purge-all')?.value === '1' ? '1' : '0',
     analytics_auto_sync:  qs('#st-analytics-auto-sync')?.checked ? '1' : '0',
     analytics_interval:   qs('#st-analytics-interval')?.value || '3600',
@@ -121,6 +124,8 @@ qs('#wpwaf-st-save')?.addEventListener('click', function(){
     minimum_role: document.querySelector('input[name="st-minimum-role"]:checked')?.value || 'administrator',
     keep_data_on_uninstall: qs('#st-keep-data')?.checked     ? '1' : '0',
     abilities:            qs('#st-abilities')?.value || 'all',
+    rule_check_daily:     qs('#st-rule-check-daily')?.checked ? '1' : '0',
+    rule_check_email:     (qs('#st-rule-check-email')?.value || '').trim(),
     hide_security_events: qs('#st-hide-security-events')?.checked ? '1' : '0',
     dashboard_widget:     qs('#st-dashboard-widget')?.checked     ? '1' : '0',
     hide_email_routing:   qs('#st-hide-email-routing')?.checked   ? '1' : '0',

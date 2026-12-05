@@ -363,7 +363,11 @@ final class WPWAF_Analytics extends WPWAF_Module {
 			'ok'          => true,
 			'total'       => array_sum( array_column( $by_action, 'count' ) ),
 			'by_action'   => $by_action,
-			'by_source'   => $list( 'bySource', 'source' ),
+			// Plain names, the same ones the client report uses.
+			'by_source'   => array_map(
+				static fn( array $r ): array => $r + [ 'label' => WPWAF_Reports::source_name( $r['key'] ) ],
+				$list( 'bySource', 'source' )
+			),
 			'by_country'  => $list( 'byCountry', 'clientCountryName' ),
 			'by_path'     => $list( 'byPath', 'clientRequestPath' ),
 			'by_ip'       => $list( 'byIP', 'clientIP' ),

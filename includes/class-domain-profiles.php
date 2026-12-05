@@ -47,6 +47,18 @@ class WPWAF_Domain_Profiles {
 	}
 
 	/** Create a new profile from a list of zone IDs. Returns the new ID. */
+	/** Cloudflare zone IDs (32 hex characters) from a list; anything else is dropped. */
+	public static function clean_zone_ids( array $zone_ids ): array {
+		$out = [];
+		foreach ( $zone_ids as $z ) {
+			$z = is_string( $z ) ? strtolower( trim( $z ) ) : '';
+			if ( preg_match( '/^[a-f0-9]{32}$/', $z ) ) {
+				$out[ $z ] = $z;
+			}
+		}
+		return array_values( $out );
+	}
+
 	public static function create( string $name, array $zone_ids ): string {
 		$profiles = self::all();
 		if ( count( $profiles ) >= self::MAX ) return '';
@@ -54,7 +66,7 @@ class WPWAF_Domain_Profiles {
 		$profiles[ $id ] = [
 			'id'       => $id,
 			'name'     => $name,
-			'zone_ids' => array_values( array_map( 'sanitize_text_field', $zone_ids ) ),
+			'zone_ids' => self::clean_zone_ids( $zone_ids ),
 		];
 		update_option( self::OPTION, $profiles, false );
 		return $id;

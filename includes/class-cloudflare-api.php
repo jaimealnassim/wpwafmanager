@@ -12,6 +12,129 @@ class WPWAF_API {
 
 	private const CF_BASE = 'https://api.cloudflare.com/client/v4/';
 
+	/**
+	 * Zone settings the plugin may change, with the values allowed for each
+	 * (an empty list means any whole number). Used by Zone Controls and the
+	 * update-zone-setting ability.
+	 */
+	public const EDITABLE_ZONE_SETTINGS = [
+		'security_level'     => [ 'under_attack', 'medium' ],
+		'development_mode'   => [ 'on', 'off' ],
+		'ssl'                => [ 'off', 'flexible', 'full', 'strict' ],
+		'always_use_https'   => [ 'on', 'off' ],
+		'cache_level'        => [ 'aggressive', 'basic', 'simplified' ],
+		'browser_cache_ttl'  => [],
+		'rocket_loader'      => [ 'on', 'off' ],
+		'always_online'      => [ 'on', 'off' ],
+		'hotlink_protection' => [ 'on', 'off' ],
+		'email_obfuscation'  => [ 'on', 'off' ],
+		'browser_check'      => [ 'on', 'off' ],
+		'challenge_ttl'      => [],
+	];
+
+	/** Zone settings the Zone Controls screen and the get-zone-settings ability read. */
+	public const ZONE_CONTROL_SETTINGS = [
+		'security_level', 'development_mode', 'ssl', 'always_use_https', 'cache_level',
+		'browser_cache_ttl', 'rocket_loader', 'hotlink_protection', 'email_obfuscation',
+	];
+
+	/** IP Access Rule actions and targets Cloudflare accepts. */
+	public const IP_RULE_MODES   = [ 'whitelist', 'block', 'managed_challenge', 'challenge', 'js_challenge' ];
+	public const IP_RULE_TARGETS = [ 'ip', 'ip_range', 'country', 'asn' ];
+
+	/** Cache purge types: everything, or one list of URLs, hostnames, prefixes or tags. */
+	public const PURGE_MODES = [ 'all', 'urls', 'hosts', 'prefixes', 'tags' ];
+
+	/**
+	 * Checks a zone setting change and returns the value to send (a whole
+	 * number for the TTL settings), or a WP_Error naming what is wrong.
+	 *
+	 * @return int|string|WP_Error
+	 */
+	public static function zone_setting_value( string $key, string $value ) {
+		if ( ! array_key_exists( $key, self::EDITABLE_ZONE_SETTINGS ) ) {
+			return new WP_Error( 'wpwaf_zone_setting', "Setting '{$key}' cannot be updated." );
+		}
+		$allowed = self::EDITABLE_ZONE_SETTINGS[ $key ];
+		if ( $allowed === [] ) {
+			if ( ! preg_match( '/^\d+$/', $value ) ) {
+				return new WP_Error( 'wpwaf_zone_setting', "{$key} must be a whole number of seconds." );
+			}
+			return (int) $value;
+		}
+		if ( ! in_array( $value, $allowed, true ) ) {
+			return new WP_Error( 'wpwaf_zone_setting', "Value '{$value}' is not valid for {$key}. Use one of: " . implode( ', ', $allowed ) . '.' );
+		}
+		return $value;
+	}
+
+	/**
+	 * Builds the body of a cache purge request from one purge type and its
+	 * items (ignored for 'all'). URLs without a scheme are treated as https,
+	 * hostnames and prefixes are checked for shape, duplicates are dropped and
+	 * Cloudflare's limit of 100 items per request is enforced.
+	 *
+	 * @param string   $mode  One of PURGE_MODES.
+	 * @param string[] $lines Items, one per entry.
+	 * @return array<string, mixed>|WP_Error Request body, or what is wrong.
+	 */
+	public static function purge_request( string $mode, array $lines ) {
+		$lines = array_values( array_filter( array_map( static fn( $l ) => trim( (string) $l ), $lines ), 'strlen' ) );
+		$items = [];
+		switch ( $mode ) {
+			case 'all':
+				return [ 'purge_everything' => true ];
+			case 'urls':
+				// Purging the http:// copy would leave the https:// page cached.
+				foreach ( $lines as $line ) {
+					if ( ! preg_match( '#^https?://#i', $line ) ) {
+						$line = 'https://' . ltrim( $line, '/' );
+					}
+					$url = esc_url_raw( $line, [ 'http', 'https' ] );
+					if ( $url !== '' ) {
+						$items[] = $url;
+					}
+				}
+				$field = 'files';
+				break;
+			case 'hosts':
+				// Hostnames only, such as www.example.com.
+				foreach ( $lines as $line ) {
+					$host = strtolower( (string) preg_replace( '#^[a-z]+://#i', '', $line ) );
+					$host = rtrim( explode( '/', $host )[0], '.' );
+					if ( preg_match( '/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/', $host ) ) {
+						$items[] = $host;
+					}
+				}
+				$field = 'hosts';
+				break;
+			case 'prefixes':
+				// A hostname followed by a path, such as www.example.com/blog/ (no scheme).
+				foreach ( $lines as $line ) {
+					$prefix = (string) preg_replace( '#^[a-z]+://#i', '', $line );
+					if ( preg_match( '#^[a-z0-9.-]+\.[a-z0-9-]{2,63}/\S*$#i', $prefix ) ) {
+						$items[] = $prefix;
+					}
+				}
+				$field = 'prefixes';
+				break;
+			case 'tags':
+				$items = array_values( array_filter( array_map( 'sanitize_text_field', $lines ) ) );
+				$field = 'tags';
+				break;
+			default:
+				return new WP_Error( 'wpwaf_purge', 'Unknown purge type.' );
+		}
+		$items = array_values( array_unique( $items ) );
+		if ( empty( $items ) ) {
+			return new WP_Error( 'wpwaf_purge', 'Nothing valid to purge. Check the format and enter one item per line.' );
+		}
+		if ( count( $items ) > 100 ) {
+			return new WP_Error( 'wpwaf_purge', 'Cloudflare accepts up to 100 items per purge. Split the list and purge in batches.' );
+		}
+		return [ $field => $items ];
+	}
+
 	public function __construct(
 		private string $auth_method,
 		private string $api_token = '',
@@ -219,17 +342,24 @@ class WPWAF_API {
 		return [ 'success' => true, 'zones' => $zones ];
 	}
 
-	private function get_waf_ruleset( string $zone_id ): ?array {
+	/**
+	 * The zone's custom rules ruleset. ruleset is null when the zone has none
+	 * yet; success is false when the rulesets could not be read (for example a
+	 * token without Zone WAF permission), which is not the same as having none.
+	 *
+	 * @return array{success: bool, ruleset: ?array, message: string}
+	 */
+	private function get_waf_ruleset( string $zone_id ): array {
 		$result = $this->request( 'GET', "zones/{$zone_id}/rulesets" );
-		if ( empty( $result['success'] ) || empty( $result['result'] ) ) {
-			return null;
+		if ( empty( $result['success'] ) ) {
+			return [ 'success' => false, 'ruleset' => null, 'message' => $this->first_error( $result ) ];
 		}
-		foreach ( $result['result'] as $rs ) {
+		foreach ( (array) ( $result['result'] ?? [] ) as $rs ) {
 			if ( ( $rs['phase'] ?? '' ) === 'http_request_firewall_custom' && ( $rs['kind'] ?? '' ) === 'zone' ) {
-				return $rs;
+				return [ 'success' => true, 'ruleset' => $rs, 'message' => '' ];
 			}
 		}
-		return null;
+		return [ 'success' => true, 'ruleset' => null, 'message' => '' ];
 	}
 
 	private function get_ruleset_detail( string $zone_id, string $ruleset_id ): array {
@@ -241,7 +371,11 @@ class WPWAF_API {
 	}
 
 	public function list_rules( string $zone_id ): array {
-		$ruleset = $this->get_waf_ruleset( $zone_id );
+		$found = $this->get_waf_ruleset( $zone_id );
+		if ( ! $found['success'] ) {
+			return [ 'success' => false, 'message' => $found['message'] ];
+		}
+		$ruleset = $found['ruleset'];
 		if ( ! $ruleset ) {
 			return [ 'success' => true, 'rules' => [], 'ruleset_id' => null ];
 		}
@@ -260,14 +394,20 @@ class WPWAF_API {
 	 * zone are kept after them, unless $replace_all is true.
 	 */
 	public function deploy_rules( string $zone_id, array $new_rules, bool $replace_all = false ): array {
-		$ruleset = $this->get_waf_ruleset( $zone_id );
-		$others  = [];
+		$found = $this->get_waf_ruleset( $zone_id );
+		if ( ! $found['success'] ) {
+			return [ 'success' => false, 'message' => $found['message'] ];
+		}
+		$ruleset  = $found['ruleset'];
+		$others   = [];
+		$previous = [];
 
 		if ( $ruleset ) {
 			$detail = $this->get_ruleset_detail( $zone_id, $ruleset['id'] );
 			if ( empty( $detail['success'] ) ) {
 				return [ 'success' => false, 'message' => $detail['message'] ?? 'Could not read the zone\'s custom rules.' ];
 			}
+			$previous = array_values( (array) $detail['rules'] );
 			$existing_ids = [];
 			foreach ( $detail['rules'] as $rule ) {
 				$desc = (string) ( $rule['description'] ?? '' );
@@ -304,24 +444,14 @@ class WPWAF_API {
 			] );
 		};
 
-		$result = $do_request( $new_rules );
+		$result         = $do_request( $new_rules );
+		$phases_removed = false;
 
 		// Error 20120: a skip phase is not authorized on this plan (e.g. Free/Pro).
 		// Strip the restricted phase and retry automatically.
 		if ( empty( $result['success'] ) && (int) ( $result['errors'][0]['code'] ?? 0 ) === 20120 ) {
-			$restricted = [ 'http_request_firewall_custom', 'http_request_sbfm' ];
-			$free_rules = array_map( function( array $rule ) use ( $restricted ) {
-				if ( ( $rule['action'] ?? '' ) === 'skip' && isset( $rule['action_parameters']['phases'] ) ) {
-					$phases = array_values( array_diff( $rule['action_parameters']['phases'], $restricted ) );
-					if ( empty( $phases ) ) {
-						unset( $rule['action_parameters']['phases'] );
-					} else {
-						$rule['action_parameters']['phases'] = $phases;
-					}
-				}
-				return $rule;
-			}, $new_rules );
-			$result = $do_request( $free_rules );
+			$result         = $do_request( WPWAF_Rule_Builder::without_restricted_phases( $new_rules ) );
+			$phases_removed = true;
 		}
 
 		if ( empty( $result['success'] ) ) {
@@ -338,7 +468,8 @@ class WPWAF_API {
 		if ( $others ) {
 			$message .= sprintf( ' %d other custom rule(s) kept after them.', count( $others ) );
 		}
-		return [ 'success' => true, 'message' => $message, 'kept' => count( $others ) ];
+		// previous: every custom rule on the zone before this deploy, so it can be undone.
+		return [ 'success' => true, 'message' => $message, 'kept' => count( $others ), 'phases_removed' => $phases_removed, 'previous' => $previous ];
 	}
 
 	// ── DNS Records ────────────────────────────────────────────────────────────

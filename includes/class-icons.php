@@ -11,8 +11,10 @@ defined( 'ABSPATH' ) || exit;
  * currentColor, so they take the text color and size (1em) of where they sit.
  * The shapes follow Lucide (https://lucide.dev, ISC License).
  *
- * PHP: WPWAF_Icons::svg( 'check' ). JavaScript (plugin screens):
- * wpwafIcon( 'check' ), wpwafIconText( 'check', 'Saved' ), wpwafSetText( el, 'alert', msg ).
+ * PHP: WPWAF_Icons::e_svg( 'check' ) prints an icon, WPWAF_Icons::svg( 'check' )
+ * returns it (print it with wp_kses( $html, WPWAF_Icons::allowed_html() )).
+ * JavaScript on the plugin screens (assets/js/icons.js): wpwafIcon( 'check' ),
+ * wpwafIconText( 'check', 'Saved' ), wpwafSetText( el, 'alert', msg ).
  */
 final class WPWAF_Icons {
 
@@ -95,7 +97,41 @@ final class WPWAF_Icons {
 			'area' => 'M-20 7l69 0 15 -1 28 -5 22 -1 4 1 14 12 40 2 20 4 17 7 2 7 34 67 33 3 21 103 0 105 -319 0z' ],
 	];
 
-	private static bool $printed = false;
+	/** Icons of the About page: a 24px grid with a 1.8px stroke, sized per use. */
+	private const ABOUT_ICONS = [
+		'refresh'  => '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+		'eye'      => '<path d="M2.1 12.3a1 1 0 0 1 0-.6 10.8 10.8 0 0 1 19.8 0 1 1 0 0 1 0 .6 10.8 10.8 0 0 1-19.8 0"/><circle cx="12" cy="12" r="3"/>',
+		'history'  => '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+		'shield'   => '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/>',
+		'tag'      => '<path d="M3 12V5a2 2 0 012-2h7l9 9-9 9-9-9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+		'globe'    => '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>',
+		'chart'    => '<path d="M3 20h18"/><path d="M6 20v-7"/><path d="M11 20V5"/><path d="M16 20v-10"/><path d="M21 20v-4"/>',
+		'users'    => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5.5 6.5-5.5s5.7 2.1 6.5 5.5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.6c2.4.3 4.2 2.2 5 5.4"/>',
+		'lock'     => '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/><path d="M12 14v3"/>',
+		'sliders'  => '<path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h4"/><path d="M12 12h8"/><circle cx="10" cy="12" r="2"/><path d="M4 18h12"/><circle cx="18" cy="18" r="2"/>',
+		'bot'      => '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4"/><circle cx="12" cy="3.5" r="1"/><circle cx="9" cy="13.5" r="1.2"/><circle cx="15" cy="13.5" r="1.2"/><path d="M9.5 17h5"/>',
+		'cert'     => '<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/><path d="M9 14l2 2 4-4"/>',
+		'alert'    => '<path d="M12 3.5l9 16H3z"/><path d="M12 10v4"/><path d="M12 17h.01"/>',
+		'bell'     => '<path d="M6 10a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 15 6 10z"/><path d="M10 20a2 2 0 004 0"/>',
+		'check-sq' => '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 12l3 3 5-6"/>',
+		'route'    => '<path d="M3 6h5l7 12h6"/><path d="M3 18h5l2.5-4.3"/><path d="M15 6h6"/><path d="M18 3l3 3-3 3"/><path d="M18 15l3 3-3 3"/>',
+		'mail'     => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6 8.5-6"/>',
+		'wrench'   => '<path d="M14.5 6.5a4 4 0 00-5.3 5.2L4 16.9V20h3.1l5.2-5.2a4 4 0 005.2-5.3l-2.4 2.4-2.6-.5-.5-2.6z"/>',
+		'folder'   => '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
+		'target'   => '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+		'check-ci' => '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/>',
+		'layers'   => '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+		'eye-off'  => '<path d="M3 3l18 18"/><path d="M10.6 6.1A9.6 9.6 0 0112 6c5 0 9 6 9 6a17 17 0 01-2.6 3.2"/><path d="M6.6 7.6C4.4 9.2 3 12 3 12s4 6 9 6c1.6 0 3-.4 4.3-1.1"/><path d="M9.9 10a3 3 0 004.1 4.1"/>',
+		'key'      => '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9"/><path d="M17 6l3 3"/><path d="M14.5 8.5l2 2"/>',
+		'zap'      => '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+		'layout'   => '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/>',
+		'transfer' => '<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/>',
+		'unlock'   => '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 017.6-1.8"/>',
+		'star'     => '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+		'list'     => '<path d="M9 6h12"/><path d="M9 12h12"/><path d="M9 18h12"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/>',
+		'check'    => '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+		'arrow'    => '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
+	];
 
 	/** True when an icon with this name exists. */
 	public static function has( string $name ): bool {
@@ -135,40 +171,69 @@ final class WPWAF_Icons {
 		return self::svg( $name ) . ' ' . esc_html( $text );
 	}
 
+	/** An About page icon (shield when the name is unknown), $size px square. */
+	public static function about( string $name, int $size = 20 ): string {
+		$inner = self::ABOUT_ICONS[ $name ] ?? self::ABOUT_ICONS['shield'];
+		return '<svg class="wpwaf-about-svg" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . $inner . '</svg>';
+	}
+
+	/** Prints about(). */
+	public static function e_about( string $name, int $size = 20 ): void {
+		echo wp_kses( self::about( $name, $size ), self::allowed_html() );
+	}
+
+	/** Prints svg(): the markup is filtered through allowed_html(). */
+	public static function e_svg( string $name, string $class = '' ): void {
+		echo wp_kses( self::svg( $name, $class ), self::allowed_html() );
+	}
+
+	/** Prints text(): an icon, a space and the escaped text. */
+	public static function e_text( string $name, string $text ): void {
+		echo wp_kses( self::text( $name, $text ), self::allowed_html() );
+	}
+
+	/** Prints region(). */
+	public static function e_region( string $region ): void {
+		echo wp_kses( self::region( $region ), self::allowed_html() );
+	}
+
 	/**
-	 * Prints the JavaScript helpers once, in the <head> of the plugin's screens,
-	 * so every inline page script can use them.
+	 * Tags and attributes the icon markup uses, for wp_kses(). Pass it when
+	 * printing HTML that contains icons. Includes the inline text tags used next
+	 * to icons (strong, em, code, span, a, br).
+	 *
+	 * @return array<string, array<string, bool>>
 	 */
-	public static function print_script(): void {
-		if ( self::$printed ) return;
-		self::$printed = true;
-		$icons = wp_json_encode( self::ICONS );
-		?>
-<script id="wpwaf-icons">
-(function(){
-	var I = <?php echo $icons; // JSON from wp_json_encode. ?>;
-	function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
-	/* Inline SVG markup for an icon name ('' when unknown). */
-	window.wpwafIcon = function(name, cls){
-		if (!I[name]) return '';
-		return '<svg class="wpwaf-ic wpwaf-ic-' + name + (cls ? ' ' + cls : '') + '" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="vertical-align:-0.125em;flex-shrink:0">' + I[name] + '</svg>';
-	};
-	/* Icon, a space and escaped text, as HTML. */
-	window.wpwafIconText = function(name, text){
-		var ic = window.wpwafIcon(name);
-		return (ic ? ic + ' ' : '') + esc(text);
-	};
-	/* Sets an element to an icon plus plain text (the text is escaped). */
-	window.wpwafSetText = function(el, name, text){
-		if (el) el.innerHTML = window.wpwafIconText(name, text);
-	};
-	/* Toast body: a check for success, an X for errors, or the icon given. */
-	window.wpwafToastBody = function(msg, ok, icon){
-		return window.wpwafIconText(icon || (ok === false ? 'x' : 'check'), msg);
-	};
-	window.wpwafEsc = esc;
-})();
-</script>
-		<?php
+	public static function allowed_html(): array {
+		$attrs = static function ( string ...$names ): array {
+			return array_fill_keys( $names, true );
+		};
+		return [
+			'svg'      => $attrs( 'class', 'width', 'height', 'viewbox', 'preserveaspectratio', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'aria-hidden', 'aria-label', 'focusable', 'style', 'role' ),
+			'defs'     => [],
+			'clippath' => $attrs( 'id' ),
+			'path'     => $attrs( 'class', 'd', 'fill', 'fill-rule', 'clip-path', 'stroke', 'stroke-width' ),
+			'circle'   => $attrs( 'cx', 'cy', 'r', 'fill' ),
+			'rect'     => $attrs( 'x', 'y', 'width', 'height', 'rx', 'ry', 'fill' ),
+			'ellipse'  => $attrs( 'cx', 'cy', 'rx', 'ry' ),
+			'polyline' => $attrs( 'points' ),
+			'span'     => $attrs( 'class', 'style', 'title', 'role', 'aria-label', 'aria-hidden' ),
+			'strong'   => $attrs( 'class' ),
+			'em'       => $attrs( 'class' ),
+			'code'     => $attrs( 'class' ),
+			'br'       => [],
+			'a'        => $attrs( 'href', 'class', 'target', 'rel', 'title' ),
+		];
+	}
+
+	/**
+	 * Registers the 'wpwaf-icons' script: window.wpwafIcon( name ),
+	 * wpwafIconText( name, text ), wpwafSetText( el, name, text ),
+	 * wpwafToastBody( msg, ok, icon ) and wpwafEsc( text ) for the screen scripts.
+	 */
+	public static function register_script(): void {
+		if ( wp_script_is( 'wpwaf-icons', 'registered' ) ) return;
+		wp_register_script( 'wpwaf-icons', WPWAF_URL . 'assets/js/icons.js', [], WPWAF_VERSION, false );
+		wp_add_inline_script( 'wpwaf-icons', 'var wpwafIconShapes = ' . wp_json_encode( self::ICONS ) . ';', 'before' );
 	}
 }

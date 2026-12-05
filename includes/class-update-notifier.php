@@ -109,7 +109,18 @@ class WPWAF_Update_Notifier {
 	}
 
 	private static function render_notice( string $remote_version ): void {
-		$nonce = wp_create_nonce( 'wpwaf_nonce' );
+		// Admin notices print after the <head>, so the script goes in the footer.
+		wp_enqueue_script( 'wpwaf-update-notice', WPWAF_URL . 'assets/js/update-notice.js', [], WPWAF_VERSION, true );
+		wp_add_inline_script(
+			'wpwaf-update-notice',
+			'var wpwafUpdateNotice = ' . wp_json_encode(
+				[
+					'ajaxUrl' => admin_url( 'admin-ajax.php' ),
+					'nonce'   => wp_create_nonce( 'wpwaf_nonce' ),
+				]
+			) . ';',
+			'before'
+		);
 		?>
 		<div class="notice notice-warning wpwaf-update-notice" id="wpwaf-update-notice" style="display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 16px;flex-wrap:wrap;">
 			<div style="display:flex;align-items:center;gap:10px;">
@@ -136,20 +147,6 @@ class WPWAF_Update_Notifier {
 				</button>
 			</div>
 		</div>
-		<script>
-		(function(){
-			var btn = document.getElementById('wpwaf-update-dismiss');
-			if (!btn) return;
-			btn.addEventListener('click', function(){
-				var notice = document.getElementById('wpwaf-update-notice');
-				if (notice) notice.style.display = 'none';
-				var fd = new FormData();
-				fd.append('action', 'wpwaf_dismiss_update');
-				fd.append('nonce', <?php echo wp_json_encode( $nonce ); ?>);
-				fetch(<?php echo wp_json_encode( admin_url( 'admin-ajax.php' ) ); ?>, { method:'POST', body:fd });
-			});
-		})();
-		</script>
 		<?php
 	}
 }

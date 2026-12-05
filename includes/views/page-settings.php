@@ -1,95 +1,10 @@
 <?php
 defined( 'ABSPATH' ) || exit;
+// phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Included from a class method, so these variables are local to it, not globals.
 $nonce    = wp_create_nonce( 'wpwaf_nonce' );
 $ajax_url = admin_url( 'admin-ajax.php' );
 $s        = $settings; // passed from render_settings_page()
 ?>
-<style>
-:root{--st-orange:#FF6A00;--st-border:#e2e6ea;--st-bg:#f8f9fb;--st-dark:#1a1a2e;--st-muted:#6b7280;}
-.wpwaf-st-wrap{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;max-width:780px;padding:24px 20px;color:var(--st-dark);}
-.wpwaf-st-header{margin-bottom:24px;}
-.wpwaf-st-header h1{font-size:22px;font-weight:700;margin:0 0 4px;display:flex;align-items:center;gap:8px;}
-.wpwaf-st-header h1 .dashicons{color:var(--st-orange);font-size:24px;width:24px;height:24px;}
-.wpwaf-st-header-sub{font-size:12px;color:var(--st-muted);}
-
-/* Section cards */
-.wpwaf-st-section{background:#fff;border:1px solid var(--st-border);border-radius:10px;margin-bottom:20px;overflow:hidden;}
-.wpwaf-st-section-header{padding:14px 20px;border-bottom:1px solid var(--st-border);display:flex;align-items:center;gap:10px;}
-.wpwaf-st-section-header h2{margin:0;font-size:14px;font-weight:700;color:var(--st-dark);}
-.wpwaf-st-section-icon{font-size:18px;line-height:1;display:inline-flex;color:#FF6A00;}
-.wpwaf-st-section-body{padding:0;}
-.wpwaf-st-row{display:grid;grid-template-columns:240px 1fr;align-items:start;gap:16px;padding:16px 20px;border-bottom:1px solid #f1f3f5;}
-.wpwaf-st-row:last-child{border-bottom:none;}
-.wpwaf-st-label{font-size:13px;font-weight:600;color:var(--st-dark);padding-top:2px;}
-.wpwaf-st-hint{font-size:11px;color:var(--st-muted);margin-top:3px;line-height:1.5;}
-.wpwaf-st-control{display:flex;flex-direction:column;gap:6px;}
-
-/* Form elements */
-.wpwaf-st-select,.wpwaf-st-input{padding:7px 10px;border:1px solid var(--st-border);border-radius:6px;font-size:13px;color:var(--st-dark);background:#fff;width:100%;box-sizing:border-box;max-width:360px;}
-.wpwaf-st-select:focus,.wpwaf-st-input:focus{outline:none;border-color:var(--st-orange);box-shadow:0 0 0 2px rgba(255,106,0,.1);}
-.wpwaf-st-select:disabled,.wpwaf-st-input:disabled{opacity:.5;background:#f9fafb;cursor:not-allowed;}
-
-/* Toggle switch */
-.wpwaf-st-toggle-row{display:flex;align-items:center;gap:10px;}
-.wpwaf-st-switch{position:relative;display:inline-block;width:44px;height:24px;flex-shrink:0;}
-.wpwaf-st-switch input{opacity:0;width:0;height:0;}
-.wpwaf-st-slider{position:absolute;cursor:pointer;inset:0;background:#d1d5db;border-radius:24px;transition:.2s;}
-.wpwaf-st-slider:before{position:absolute;content:"";height:18px;width:18px;left:3px;bottom:3px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2);}
-.wpwaf-st-switch input:checked+.wpwaf-st-slider{background:var(--st-orange);}
-.wpwaf-st-switch input:checked+.wpwaf-st-slider:before{transform:translateX(20px);}
-.wpwaf-st-switch-label{font-size:13px;color:var(--st-muted);}
-.wpwaf-st-switch input:checked~.wpwaf-st-switch-label{color:var(--st-dark);font-weight:600;}
-
-/* Zone loader */
-.wpwaf-st-zone-loading{font-size:12px;color:var(--st-muted);display:flex;align-items:center;gap:6px;}
-.wpwaf-st-spinner{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,106,0,.3);border-top-color:var(--st-orange);border-radius:50%;animation:st-spin .6s linear infinite;}
-@keyframes st-spin{to{transform:rotate(360deg);}}
-
-/* Save bar */
-.wpwaf-st-save-bar{background:#fff;border:1px solid var(--st-border);border-radius:10px;padding:16px 20px;display:flex;align-items:center;gap:12px;position:sticky;bottom:20px;box-shadow:0 4px 16px rgba(0,0,0,.08);}
-.wpwaf-st-btn-save{background:var(--st-orange);color:#fff;border:none;padding:10px 24px;border-radius:7px;font-size:14px;font-weight:700;cursor:pointer;transition:background .15s;}
-.wpwaf-st-btn-save:hover{background:#d95500;}
-.wpwaf-st-btn-save:disabled{opacity:.6;cursor:not-allowed;}
-.wpwaf-st-save-msg{font-size:13px;font-weight:600;}
-.wpwaf-st-save-msg.ok{color:#059669;}
-.wpwaf-st-save-msg.err{color:#dc2626;}
-
-/* Dependency dim */
-.wpwaf-st-row.dimmed .wpwaf-st-label,.wpwaf-st-row.dimmed .wpwaf-st-hint{opacity:.4;}
-.wpwaf-st-row.dimmed .wpwaf-st-control{opacity:.4;pointer-events:none;}
-/* Role selector */
-.wpwaf-st-role-grid{display:flex;flex-direction:column;gap:6px;width:100%;}
-.wpwaf-st-role-option{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:2px solid var(--st-border);border-radius:8px;cursor:pointer;transition:all .12s;}
-.wpwaf-st-role-option:has(input:checked){border-color:var(--st-orange);background:#fff8f5;}
-.wpwaf-st-role-option input{margin-top:3px;accent-color:var(--st-orange);flex-shrink:0;width:16px;height:16px;}
-.wpwaf-st-role-icon{font-size:18px;line-height:1;flex-shrink:0;margin-top:1px;display:inline-flex;color:#6b7280;}
-.wpwaf-st-role-info{display:flex;flex-direction:column;gap:2px;}
-.wpwaf-st-role-info strong{font-size:13px;color:var(--st-dark);}
-.wpwaf-st-role-info span{font-size:11px;color:var(--st-muted);}
-.wpwaf-st-role-warn{color:#d97706 !important;font-size:11px;}
-.wpwaf-st-role-option.warn:has(input:checked){border-color:#d97706;background:#fffbeb;}
-
-/* User access list */
-.wpwaf-st-user-list{display:flex;flex-direction:column;gap:6px;width:100%;}
-.wpwaf-st-user-option{display:flex;align-items:center;gap:10px;padding:10px 12px;border:2px solid var(--st-border);border-radius:8px;cursor:pointer;transition:all .12s;}
-.wpwaf-st-user-option:has(input:checked){border-color:var(--st-orange);background:#fff8f5;}
-.wpwaf-st-user-option.locked{cursor:default;opacity:.7;}
-.wpwaf-st-user-option input{accent-color:var(--st-orange);flex-shrink:0;width:16px;height:16px;}
-.wpwaf-st-user-info{display:flex;flex-direction:column;gap:1px;flex:1;}
-.wpwaf-st-user-info strong{font-size:13px;color:var(--st-dark);}
-.wpwaf-st-user-info span{font-size:11px;color:var(--st-muted);}
-.wpwaf-st-user-tag{font-size:10px;font-weight:700;color:var(--st-orange);background:#fff3ec;border:1px solid #ffe0cc;border-radius:4px;padding:2px 6px;white-space:nowrap;margin-left:auto;}
-
-
-.wpwaf-st-hide-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;}
-.wpwaf-st-hide-opt{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--st-border);border-radius:7px;font-size:12px;font-weight:600;color:var(--st-dark);cursor:pointer;}
-.wpwaf-st-hide-opt:has(input:checked){border-color:var(--st-orange);background:#fff8f5;}
-.wpwaf-st-hide-opt input{accent-color:var(--st-orange);margin:0;width:15px;height:15px;flex-shrink:0;}
-@media(max-width:660px){
-  .wpwaf-st-row{grid-template-columns:1fr;}
-  .wpwaf-st-select,.wpwaf-st-input{max-width:100%;}
-}
-</style>
 
 <div class="wpwaf-st-wrap">
   <div class="wpwaf-st-header">
@@ -100,7 +15,7 @@ $s        = $settings; // passed from render_settings_page()
   <!-- ── Admin Bar ──────────────────────────────────────────────────────────── -->
   <div class="wpwaf-st-section">
     <div class="wpwaf-st-section-header">
-      <span class="wpwaf-st-section-icon"><?php echo WPWAF_Icons::svg( 'wrench' ); ?></span>
+      <span class="wpwaf-st-section-icon"><?php WPWAF_Icons::e_svg( 'wrench' ); ?></span>
       <h2>Admin Bar Quick Purge</h2>
     </div>
     <div class="wpwaf-st-section-body">
@@ -159,7 +74,7 @@ $s        = $settings; // passed from render_settings_page()
   <!-- ── Zone Analytics ────────────────────────────────────────────────────── -->
   <div class="wpwaf-st-section">
     <div class="wpwaf-st-section-header">
-      <span class="wpwaf-st-section-icon"><?php echo WPWAF_Icons::svg( 'chart' ); ?></span>
+      <span class="wpwaf-st-section-icon"><?php WPWAF_Icons::e_svg( 'chart' ); ?></span>
       <h2>Zone Analytics</h2>
     </div>
     <div class="wpwaf-st-section-body">
@@ -220,10 +135,81 @@ $s        = $settings; // passed from render_settings_page()
     </div>
   </div>
 
+  <!-- ── Rule Check ────────────────────────────────────────────────────────── -->
+  <?php
+  $wpwaf_rc_last = WPWAF_Rule_Check_Daily::last();
+  $wpwaf_rc_need = 0;
+  foreach ( (array) ( $wpwaf_rc_last['results'] ?? [] ) as $wpwaf_rc_r ) {
+      $wpwaf_rc_need += in_array( $wpwaf_rc_r['status'] ?? '', [ 'outdated', 'changed' ], true ) ? 1 : 0;
+  }
+  $wpwaf_rc_next = wp_next_scheduled( WPWAF_Rule_Check_Daily::HOOK );
+  ?>
+  <div class="wpwaf-st-section" id="st-rule-check">
+    <div class="wpwaf-st-section-header">
+      <span class="wpwaf-st-section-icon"><?php WPWAF_Icons::e_svg( 'refresh' ); ?></span>
+      <h2>Rule Check</h2>
+    </div>
+    <div class="wpwaf-st-section-body">
+
+      <div class="wpwaf-st-row">
+        <div>
+          <div class="wpwaf-st-label">Check sites daily</div>
+          <div class="wpwaf-st-hint">Once a day, compare the WAF rules on every site in every connected account with your Rule Profiles, and email when a site needs a deploy. You get one email per new problem, not one every day.</div>
+        </div>
+        <div class="wpwaf-st-control">
+          <div class="wpwaf-st-toggle-row">
+            <label class="wpwaf-st-switch">
+              <input type="checkbox" id="st-rule-check-daily" <?php checked( ! empty( $s['rule_check_daily'] ) ); ?>>
+              <span class="wpwaf-st-slider"></span>
+            </label>
+            <span class="wpwaf-st-switch-label" id="st-rule-check-daily-lbl"><?php echo ! empty( $s['rule_check_daily'] ) ? 'Enabled' : 'Disabled'; ?></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="wpwaf-st-row" id="st-row-rule-check-email">
+        <div>
+          <div class="wpwaf-st-label"><label for="st-rule-check-email">Email to</label></div>
+          <div class="wpwaf-st-hint">Leave empty to use the site's admin email (<?php echo esc_html( (string) get_option( 'admin_email' ) ); ?>).</div>
+        </div>
+        <div class="wpwaf-st-control">
+          <input type="email" id="st-rule-check-email" class="wpwaf-st-input" value="<?php echo esc_attr( (string) ( $s['rule_check_email'] ?? '' ) ); ?>" placeholder="<?php echo esc_attr( (string) get_option( 'admin_email' ) ); ?>" autocomplete="email">
+        </div>
+      </div>
+
+      <div class="wpwaf-st-row">
+        <div>
+          <div class="wpwaf-st-label">Last check</div>
+          <div class="wpwaf-st-hint">
+            <?php if ( ! empty( $wpwaf_rc_last['time'] ) ) : ?>
+              <?php
+              echo esc_html( sprintf(
+                  '%1$s: %2$d site%3$s checked, %4$d need%5$s a deploy.',
+                  wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $wpwaf_rc_last['time'] ),
+                  count( (array) $wpwaf_rc_last['results'] ),
+                  count( (array) $wpwaf_rc_last['results'] ) === 1 ? '' : 's',
+                  $wpwaf_rc_need,
+                  $wpwaf_rc_need === 1 ? 's' : ''
+              ) );
+              ?>
+            <?php else : ?>
+              Not run yet.
+            <?php endif; ?>
+            <?php if ( $wpwaf_rc_next ) : ?>
+              <?php echo esc_html( ' Next: ' . wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $wpwaf_rc_next ) . '.' ); ?>
+            <?php endif; ?>
+          </div>
+        </div>
+        <div class="wpwaf-st-control"></div>
+      </div>
+
+    </div>
+  </div>
+
   <!-- ── Access Control ────────────────────────────────────────────────────── -->
   <div class="wpwaf-st-section">
     <div class="wpwaf-st-section-header">
-      <span class="wpwaf-st-section-icon"><?php echo WPWAF_Icons::svg( 'lock' ); ?></span>
+      <span class="wpwaf-st-section-icon"><?php WPWAF_Icons::e_svg( 'lock' ); ?></span>
       <h2>Access Control</h2>
     </div>
     <div class="wpwaf-st-section-body">
@@ -250,12 +236,12 @@ $s        = $settings; // passed from render_settings_page()
               <input type="radio" name="st-minimum-role" value="<?php echo esc_attr( $role_key ); ?>"
                      id="st-role-<?php echo esc_attr( $role_key ); ?>"
                      <?php checked( $current_role, $role_key ); ?>>
-              <span class="wpwaf-st-role-icon"><?php echo WPWAF_Icons::svg( $role['icon'] ); ?></span>
+              <span class="wpwaf-st-role-icon"><?php WPWAF_Icons::e_svg( $role['icon'] ); ?></span>
               <span class="wpwaf-st-role-info">
                 <strong><?php echo esc_html( $role['label'] ); ?></strong>
                 <span><?php echo esc_html( $role['desc'] ); ?></span>
                 <?php if ( $role['warn'] ) : ?>
-                <span class="wpwaf-st-role-warn"><?php echo WPWAF_Icons::svg( 'alert' ); ?> Not recommended for security plugins</span>
+                <span class="wpwaf-st-role-warn"><?php WPWAF_Icons::e_svg( 'alert' ); ?> Not recommended for security plugins</span>
                 <?php endif; ?>
               </span>
             </label>
@@ -302,10 +288,74 @@ $s        = $settings; // passed from render_settings_page()
     </div>
   </div>
 
+  <!-- ── AI & MCP ──────────────────────────────────────────────────────────── -->
+  <?php
+  $wpwaf_abilities_core = function_exists( 'wp_register_ability' );
+  $wpwaf_mcp_adapter    = class_exists( 'WP\MCP\Plugin' );
+  $wpwaf_ability_names  = WPWAF_Abilities::names();
+  ?>
+  <div class="wpwaf-st-section">
+    <div class="wpwaf-st-section-header">
+      <span class="wpwaf-st-section-icon"><?php WPWAF_Icons::e_svg( 'puzzle' ); ?></span>
+      <h2>AI &amp; MCP</h2>
+    </div>
+    <div class="wpwaf-st-section-body">
+
+      <div class="wpwaf-st-row">
+        <div>
+          <div class="wpwaf-st-label">Abilities for AI tools</div>
+          <div class="wpwaf-st-hint">WP WAF Manager registers what it can do with the WordPress Abilities API, so AI tools and MCP plugins (such as the MCP Adapter) can read your Cloudflare setup and, if you allow it, make changes. They act as the user they sign in as, who needs the same access as these screens.</div>
+        </div>
+        <div class="wpwaf-st-control">
+          <select id="st-abilities" class="wpwaf-st-select">
+            <option value="all" <?php selected( $s['abilities'], 'all' ); ?>>Read and change</option>
+            <option value="read" <?php selected( $s['abilities'], 'read' ); ?>>Read only</option>
+            <option value="off" <?php selected( $s['abilities'], 'off' ); ?>>Off</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="wpwaf-st-row">
+        <div>
+          <div class="wpwaf-st-label">Status</div>
+          <div class="wpwaf-st-hint">Abilities need WordPress 6.9 or later. MCP clients connect through an MCP plugin. With the MCP Adapter, use the WP WAF Manager server address below; the adapter's default server also reaches these abilities.</div>
+        </div>
+        <div class="wpwaf-st-control wpwaf-st-abilities-status">
+          <div>
+            <?php if ( $wpwaf_abilities_core ) : ?>
+              <?php WPWAF_Icons::e_text( 'check', 'WordPress Abilities API available' ); ?>
+            <?php else : ?>
+              <?php WPWAF_Icons::e_text( 'alert', 'Needs WordPress 6.9 or later' ); ?>
+            <?php endif; ?>
+          </div>
+          <div>
+            <?php if ( $wpwaf_mcp_adapter ) : ?>
+              <?php WPWAF_Icons::e_text( 'check', 'MCP Adapter active. WP WAF Manager server:' ); ?>
+              <code><?php echo esc_html( WPWAF_Abilities::mcp_url() ); ?></code>
+            <?php else : ?>
+              <?php WPWAF_Icons::e_text( 'info', 'No MCP Adapter found. Any MCP plugin that reads the Abilities API works.' ); ?>
+            <?php endif; ?>
+          </div>
+          <?php if ( $wpwaf_abilities_core && $wpwaf_ability_names ) : ?>
+          <details>
+            <summary><?php echo esc_html( count( $wpwaf_ability_names ) . ' abilities offered' ); ?></summary>
+            <ul>
+              <?php foreach ( $wpwaf_ability_names as $wpwaf_ability ) : ?>
+              <li><code><?php echo esc_html( $wpwaf_ability ); ?></code></li>
+              <?php endforeach; ?>
+            </ul>
+          </details>
+          <?php endif; ?>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
   <!-- ── User Access ───────────────────────────────────────────────────────── -->
   <div class="wpwaf-st-section">
     <div class="wpwaf-st-section-header">
-      <span class="wpwaf-st-section-icon"><?php echo WPWAF_Icons::svg( 'users' ); ?></span>
+      <span class="wpwaf-st-section-icon"><?php WPWAF_Icons::e_svg( 'users' ); ?></span>
       <h2>User Access</h2>
     </div>
     <div class="wpwaf-st-section-body">
@@ -362,7 +412,7 @@ $s        = $settings; // passed from render_settings_page()
   <!-- ── Menu Display ──────────────────────────────────────────────────────── -->
   <div class="wpwaf-st-section">
     <div class="wpwaf-st-section-header">
-      <span class="wpwaf-st-section-icon"><?php echo WPWAF_Icons::svg( 'clipboard' ); ?></span>
+      <span class="wpwaf-st-section-icon"><?php WPWAF_Icons::e_svg( 'clipboard' ); ?></span>
       <h2>Menu Display</h2>
     </div>
     <div class="wpwaf-st-section-body">
@@ -430,17 +480,17 @@ $s        = $settings; // passed from render_settings_page()
           <div class="wpwaf-st-hide-grid">
             <?php
             $wpwaf_hideable = [
-              'hide_reports'      => 'Clients &amp; Reports',
+              'hide_reports'      => 'Clients & Reports',
               'hide_bots'         => 'Bot Control',
-              'hide_ssl_insights' => 'SSL &amp; Insights',
-              'hide_alerts'       => 'Alerts &amp; Health',
+              'hide_ssl_insights' => 'SSL & Insights',
+              'hide_alerts'       => 'Alerts & Health',
               'hide_turnstile'    => 'Turnstile',
               'hide_page_rules'   => 'Page Rules',
             ];
             foreach ( $wpwaf_hideable as $wpwaf_key => $wpwaf_label ) : ?>
             <label class="wpwaf-st-hide-opt">
               <input type="checkbox" class="wpwaf-st-hide-screen" data-key="<?php echo esc_attr( $wpwaf_key ); ?>" <?php checked( ! empty( $s[ $wpwaf_key ] ) ); ?>>
-              <?php echo $wpwaf_label; // static, already escaped ?>
+              <?php echo esc_html( $wpwaf_label ); ?>
             </label>
             <?php endforeach; ?>
           </div>
@@ -458,150 +508,15 @@ $s        = $settings; // passed from render_settings_page()
 
 </div>
 
-<script>
-'use strict';
-(function(){
-const NONCE      = <?php echo wp_json_encode( $nonce ); ?>;
-const AJAX_URL   = <?php echo wp_json_encode( $ajax_url ); ?>;
-const HAS_CREDS  = <?php echo $has_creds ? 'true' : 'false'; ?>;
-const SAVED_ZONE = <?php echo wp_json_encode( $s['admin_bar_zone_id'] ); ?>;
-const SAVED_NAME = <?php echo wp_json_encode( $s['admin_bar_zone_name'] ); ?>;
-
-function qs(s){ return document.querySelector(s); }
-function ajax(action, data, cb){
-  const fd = new FormData();
-  fd.append('action', action); fd.append('nonce', NONCE);
-  Object.entries(data).forEach(([k,v]) => fd.append(k, v));
-  fetch(AJAX_URL, {method:'POST', body:fd}).then(r=>r.json()).then(cb)
-    .catch(e => cb({success:false, data:{message:e.message}}));
-}
-
-// ── Toggle labels ─────────────────────────────────────────────────────────────
-function wireToggle(inputId, labelId, onText, offText, onDeps, offDeps){
-  const input = qs('#' + inputId);
-  const label = qs('#' + labelId);
-  if (!input || !label) return;
-  function update(){
-    label.textContent = input.checked ? onText : offText;
-    onDeps?.forEach(id => {
-      const row = qs('#' + id);
-      if (row) row.style.cssText = input.checked ? '' : 'opacity:.4;pointer-events:none';
-    });
-    offDeps?.forEach(id => {
-      const row = qs('#' + id);
-      if (row) row.style.cssText = !input.checked ? '' : 'opacity:.4;pointer-events:none';
-    });
-  }
-  input.addEventListener('change', update);
-  update();
-}
-
-wireToggle('st-admin-bar-enabled', 'st-admin-bar-enabled-lbl', 'Enabled', 'Disabled',
-  ['st-row-zone','st-row-purge-action'], []);
-wireToggle('st-analytics-auto-sync', 'st-analytics-auto-sync-lbl', 'Enabled', 'Disabled',
-  ['st-row-interval'], []);
-wireToggle('st-keep-data', 'st-keep-data-lbl', 'Keep data', 'Delete data on uninstall');
-wireToggle('st-hide-security-events', 'st-hide-security-events-lbl', 'Hidden', 'Visible');
-wireToggle('st-dashboard-widget',     'st-dashboard-widget-lbl',     'Visible','Hidden');
-wireToggle('st-hide-email-routing',   'st-hide-email-routing-lbl',   'Hidden', 'Visible');
-
-// ── Test Connection ────────────────────────────────────────────────────────
-qs('#wpwaf-st-test-conn')?.addEventListener('click', function(){
-  const btn = this;
-  const res = qs('#wpwaf-st-test-result');
-  btn.disabled = true; btn.textContent = 'Testing…'; res.textContent = '';
-  ajax('wpwaf_test_connection', {}, (r) => {
-    btn.disabled = false; btn.textContent = 'Test Connection';
-    if (r.success) {
-      res.style.color = '#059669';
-      wpwafSetText(res, 'check', 'Connected: ' + r.data.account + ' · ' + r.data.zone_count + ' zone' + (r.data.zone_count !== 1 ? 's' : ''));
-    } else {
-      res.style.color = '#dc2626';
-      wpwafSetText(res, 'x', (r.data?.message || 'Connection failed'));
-    }
-  });
-});
-
-// ── Load zones for dropdown ───────────────────────────────────────────────────
-if (HAS_CREDS) {
-  ajax('wpwaf_load_zones_for_settings', {}, (res) => {
-    const sel = qs('#st-admin-bar-zone');
-    if (!sel) return;
-    // Remove the loading placeholder
-    sel.innerHTML = '<option value="">Open Zone Controls page</option>';
-    if (res.success && res.data.zones?.length) {
-      res.data.zones.forEach(z => {
-        const opt = document.createElement('option');
-        opt.value       = z.id;
-        opt.textContent = z.name + ' [' + z.plan + ']';
-        opt.dataset.name = z.name;
-        if (z.id === SAVED_ZONE) opt.selected = true;
-        sel.appendChild(opt);
-      });
-    } else {
-      sel.innerHTML += '<option value="" disabled>Could not load zones</option>';
-    }
-  });
-}
-
-// ── Save Access Users ────────────────────────────────────────────────────────
-qs('#wpwaf-save-access-users')?.addEventListener('click', function(){
-  const btn  = this;
-  const msg  = qs('#wpwaf-access-msg');
-  const cbs  = document.querySelectorAll('.wpwaf-user-access-cb:checked');
-  const ids  = Array.from(cbs).map(cb => parseInt(cb.value, 10));
-  btn.disabled = true; btn.textContent = 'Saving…'; msg.textContent = ''; msg.className = 'wpwaf-st-save-msg';
-  ajax('wpwaf_save_access_users', { user_ids: JSON.stringify(ids) }, (res) => {
-    btn.disabled = false; btn.textContent = 'Save Access Settings';
-    if (res.success){
-      wpwafSetText(msg, 'check', 'Access settings saved'); msg.className = 'wpwaf-st-save-msg ok';
-    } else {
-      wpwafSetText(msg, 'x', (res.data?.message || 'Save failed')); msg.className = 'wpwaf-st-save-msg err';
-    }
-  });
-});
-
-// ── Save ──────────────────────────────────────────────────────────────────────
-qs('#wpwaf-st-save')?.addEventListener('click', function(){
-  const btn   = this;
-  const msg   = qs('#wpwaf-st-msg');
-  const zoneSel = qs('#st-admin-bar-zone');
-  const selectedOpt = zoneSel?.options[zoneSel.selectedIndex];
-
-  const settings = {
-    admin_bar_enabled:    qs('#st-admin-bar-enabled')?.checked ? '1' : '0',
-    admin_bar_zone_id:    zoneSel?.value || '',
-    admin_bar_zone_name:  selectedOpt?.dataset.name || selectedOpt?.textContent?.split(' [')[0] || '',
-    admin_bar_purge_all:  qs('#st-admin-bar-purge-all')?.value === '1' ? '1' : '0',
-    analytics_auto_sync:  qs('#st-analytics-auto-sync')?.checked ? '1' : '0',
-    analytics_interval:   qs('#st-analytics-interval')?.value || '3600',
-    analytics_days:       qs('#st-analytics-days')?.value || '7',
-    minimum_role: document.querySelector('input[name="st-minimum-role"]:checked')?.value || 'administrator',
-    keep_data_on_uninstall: qs('#st-keep-data')?.checked     ? '1' : '0',
-    hide_security_events: qs('#st-hide-security-events')?.checked ? '1' : '0',
-    dashboard_widget:     qs('#st-dashboard-widget')?.checked     ? '1' : '0',
-    hide_email_routing:   qs('#st-hide-email-routing')?.checked   ? '1' : '0',
-  };
-  document.querySelectorAll('.wpwaf-st-hide-screen').forEach(cb => { settings[cb.dataset.key] = cb.checked ? '1' : '0'; });
-
-  btn.disabled     = true;
-  btn.textContent  = 'Saving…';
-  msg.textContent  = '';
-  msg.className    = 'wpwaf-st-save-msg';
-
-  ajax('wpwaf_save_plugin_settings', {settings: JSON.stringify(settings)}, (res) => {
-    btn.disabled    = false;
-    btn.textContent = 'Save Settings';
-    if (res.success){
-      wpwafSetText(msg, 'check', 'Settings saved');
-      msg.className   = 'wpwaf-st-save-msg ok';
-      // Reload after short delay so admin bar / menu changes take effect
-      setTimeout(() => window.location.reload(), 800);
-    } else {
-      wpwafSetText(msg, 'x', (res.data?.message || 'Save failed'));
-      msg.className   = 'wpwaf-st-save-msg err';
-    }
-  });
-});
-})();
-</script>
+<?php
+WPWAF_Admin::page_script(
+	'settings',
+	[
+		'nonce'      => $nonce,
+		'ajax_url'   => $ajax_url,
+		'has_creds'  => (bool) $has_creds,
+		'saved_zone' => $s['admin_bar_zone_id'],
+		'saved_name' => $s['admin_bar_zone_name'],
+	]
+);
+?>

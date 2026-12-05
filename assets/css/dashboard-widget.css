@@ -8,3 +8,5 @@
 .wpwaf-dw-links{margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;}
 .wpwaf-dw-links a{font-size:12px;font-weight:600;text-decoration:none;color:#FF6A00;}
 .wpwaf-dw-links a:hover{text-decoration:underline;}
+.wpwaf-dw-title{display:inline-flex;align-items:center;gap:6px;}
+.wpwaf-dw-title svg{flex:none;}

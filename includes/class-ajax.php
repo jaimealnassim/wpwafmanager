@@ -5,8 +5,8 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Registers and handles all wp_ajax_* actions for the plugin.
- * Every public handler calls $this->check() first, which verifies the nonce
- * and confirms the user has manage_options capability.
+ * Every public handler starts with check_ajax_referer() and then
+ * $this->require_access(), which confirms the user may use the plugin.
  */
 class WPWAF_Ajax {
 
@@ -21,6 +21,12 @@ class WPWAF_Ajax {
 
 		// WAF rules
 		add_action( 'wp_ajax_wpwaf_deploy_rules',         [ $self, 'deploy_rules' ] );
+		add_action( 'wp_ajax_wpwaf_check_rules',          [ $self, 'check_rules' ] );
+		add_action( 'wp_ajax_wpwaf_check_accounts',       [ $self, 'check_accounts' ] );
+		add_action( 'wp_ajax_wpwaf_preview_deploy',       [ $self, 'preview_deploy' ] );
+		add_action( 'wp_ajax_wpwaf_update_sites',         [ $self, 'update_sites' ] );
+		add_action( 'wp_ajax_wpwaf_undo_deploy',          [ $self, 'undo_deploy' ] );
+		add_action( 'wp_ajax_wpwaf_deploy_history',       [ $self, 'deploy_history' ] );
 		add_action( 'wp_ajax_wpwaf_list_zone_rules',      [ $self, 'list_zone_rules' ] );
 		add_action( 'wp_ajax_wpwaf_save_settings',        [ $self, 'save_settings' ] );
 		add_action( 'wp_ajax_wpwaf_import_settings',      [ $self, 'import_settings' ] );
@@ -88,8 +94,11 @@ class WPWAF_Ajax {
 
 	// ── Security gate ──────────────────────────────────────────────────────────
 
-	private function check(): void {
-		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+	/**
+	 * Stops the request unless the user is allowed to use the plugin. Every
+	 * handler calls check_ajax_referer() first, then this.
+	 */
+	private function require_access(): void {
 		if ( ! WPWAF_Access::current_user_can() ) {
 			wp_send_json_error( [ 'message' => 'Insufficient permissions.' ], 403 );
 			wp_die();
@@ -103,8 +112,23 @@ class WPWAF_Ajax {
 	 * the API path.
 	 */
 	private function cf_id( string $key ): string {
-		$id = strtolower( trim( (string) wp_unslash( $_POST[ $key ] ?? '' ) ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Only called after the handler's check_ajax_referer().
+		$id = strtolower( sanitize_text_field( wp_unslash( $_POST[ $key ] ?? '' ) ) );
 		return preg_match( '/^[a-f0-9]{32}$/', $id ) ? $id : '';
+	}
+
+	/**
+	 * A JSON field from $_POST, decoded to arrays ($fallback is decoded when the
+	 * field is missing). Only for structured payloads: every caller validates
+	 * the decoded data field by field before using it (sanitize_settings(),
+	 * WPWAF_DNS::sanitize_record(), WPWAF_Settings::save(), WPWAF_Access::save()).
+	 *
+	 * @return mixed
+	 */
+	private function post_json( string $key, string $fallback = '' ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only called after the handler's check_ajax_referer(); callers validate the decoded data.
+		$raw = isset( $_POST[ $key ] ) ? wp_unslash( $_POST[ $key ] ) : $fallback;
+		return is_string( $raw ) ? json_decode( $raw, true ) : null;
 	}
 
 	/** Die immediately without any output if the check fails. */
@@ -118,17 +142,18 @@ class WPWAF_Ajax {
 	// ── Account handlers ───────────────────────────────────────────────────────
 
 	public function verify_credentials(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 
-		$method     = sanitize_text_field( $_POST['auth_method'] ?? 'token' );
-		$expiry     = max( 0, (int) ( $_POST['expiry'] ?? 0 ) );
-		$label      = sanitize_text_field( $_POST['label'] ?? '' );
-		$account_id = sanitize_text_field( $_POST['account_id'] ?? '' );
+		$method     = sanitize_text_field( wp_unslash( $_POST['auth_method'] ?? 'token' ) );
+		$expiry     = max( 0, absint( wp_unslash( $_POST['expiry'] ?? 0 ) ) );
+		$label      = sanitize_text_field( wp_unslash( $_POST['label'] ?? '' ) );
+		$account_id = sanitize_text_field( wp_unslash( $_POST['account_id'] ?? '' ) );
 		$expires_at = $expiry > 0 ? time() + $expiry : 0;
 
 		if ( $method === 'key' ) {
-			$email   = sanitize_email( $_POST['email'] ?? '' );
-			$api_key = sanitize_text_field( $_POST['api_key'] ?? '' );
+			$email   = sanitize_email( wp_unslash( $_POST['email'] ?? '' ) );
+			$api_key = sanitize_text_field( wp_unslash( $_POST['api_key'] ?? '' ) );
 
 			if ( empty( $email ) || empty( $api_key ) ) {
 				wp_send_json_error( [ 'message' => 'Email and API Key are required.' ] );
@@ -153,7 +178,7 @@ class WPWAF_Ajax {
 			] );
 
 		} else {
-			$token = sanitize_text_field( $_POST['api_token'] ?? '' );
+			$token = sanitize_text_field( wp_unslash( $_POST['api_token'] ?? '' ) );
 
 			// If the field contains our masked placeholder, re-use the stored token.
 			if ( empty( $token ) || str_contains( $token, '****' ) ) {
@@ -198,7 +223,8 @@ class WPWAF_Ajax {
 	}
 
 	public function list_zones(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$result = $this->request_api()->list_zones();
 		$result['success'] ? wp_send_json_success( $result ) : wp_send_json_error( $result );
@@ -206,8 +232,9 @@ class WPWAF_Ajax {
 	}
 
 	public function switch_account(): void {
-		$this->check();
-		$id = sanitize_text_field( $_POST['account_id'] ?? '' );
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$id = sanitize_text_field( wp_unslash( $_POST['account_id'] ?? '' ) );
 		if ( empty( $id ) ) {
 			wp_send_json_error( [ 'message' => 'No account ID provided.' ] );
 			wp_die();
@@ -224,8 +251,9 @@ class WPWAF_Ajax {
 	}
 
 	public function delete_account(): void {
-		$this->check();
-		$id = sanitize_text_field( $_POST['account_id'] ?? '' );
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$id = sanitize_text_field( wp_unslash( $_POST['account_id'] ?? '' ) );
 		if ( empty( $id ) ) {
 			wp_send_json_error( [ 'message' => 'No account ID provided.' ] );
 			wp_die();
@@ -242,57 +270,192 @@ class WPWAF_Ajax {
 	// ── WAF rule handlers ──────────────────────────────────────────────────────
 
 	public function deploy_rules(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 
-		$zone_ids = [];
-		if ( isset( $_POST['zone_ids'] ) && is_array( $_POST['zone_ids'] ) ) {
-			$zone_ids = array_values( array_filter( array_map( 'sanitize_text_field', wp_unslash( $_POST['zone_ids'] ) ), static fn( $z ) => (bool) preg_match( '/^[a-f0-9]{32}$/', (string) $z ) ) );
-		}
+		$zone_ids = $this->posted_zone_ids();
 		if ( empty( $zone_ids ) ) {
 			wp_send_json_error( [ 'message' => 'No zones selected.' ] );
 			wp_die();
 		}
 
-		$settings_raw = wp_unslash( $_POST['settings'] ?? '' );
-		$settings     = json_decode( $settings_raw, associative: true );
+		$settings = $this->post_json( 'settings' );
 		if ( ! is_array( $settings ) ) {
-			$settings = get_option( 'wpwaf_rule_settings', WPWAF_Rule_Builder::default_settings() );
+			$settings = WPWAF_Rule_Builder::saved_settings();
 		}
 
-		// Validate settings structure before using it.
-		$settings = WPWAF_Rule_Builder::sanitize_settings( $settings );
-		$rules    = WPWAF_Rule_Builder::build_rules( $settings );
+		$replace_all = sanitize_text_field( wp_unslash( $_POST['replace_all'] ?? '' ) ) === '1';
+		$result      = WPWAF_Rule_Builder::deploy( WPWAF_Accounts::api(), $zone_ids, $settings, $replace_all, [
+			'names' => $this->posted_zone_names(),
+		] );
+		if ( is_wp_error( $result ) ) {
+			wp_send_json_error( [ 'message' => $result->get_error_message() ] );
+			wp_die();
+		}
+		wp_send_json_success( $result );
+		wp_die();
+	}
 
+	/** Zone IDs from $_POST['zone_ids'] (32 hex characters each), at most $max. */
+	private function posted_zone_ids( int $max = 0 ): array {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Only called after the handler's check_ajax_referer().
+		$raw = isset( $_POST['zone_ids'] ) && is_array( $_POST['zone_ids'] ) ? array_map( 'sanitize_text_field', wp_unslash( $_POST['zone_ids'] ) ) : [];
+		$ids = WPWAF_Domain_Profiles::clean_zone_ids( $raw );
+		return $max > 0 ? array_slice( $ids, 0, $max ) : $ids;
+	}
+
+	/** Zone ID => domain from $_POST['zone_names'] (JSON), for the deploy history. */
+	private function posted_zone_names(): array {
+		$raw = $this->post_json( 'zone_names' );
+		$out = [];
+		foreach ( is_array( $raw ) ? $raw : [] as $id => $name ) {
+			$id = strtolower( (string) $id );
+			if ( preg_match( '/^[a-f0-9]{32}$/', $id ) && is_string( $name ) ) {
+				$out[ $id ] = sanitize_text_field( $name );
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The API for $_POST['account'] (a connected account's ID), or for the
+	 * active account when none is given. Sends an error if it is not connected.
+	 */
+	private function posted_account_api(): array {
+		$account = sanitize_text_field( wp_unslash( $_POST['account'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Only called after the handler's check_ajax_referer().
+		$api     = WPWAF_Rule_Check::api_for( $account );
+		if ( ! $api ) {
+			wp_send_json_error( [ 'message' => 'That Cloudflare account is not connected, or its credentials have expired.' ], 400 );
+			wp_die();
+		}
+		return [ $api, $account !== '' ? $account : WPWAF_Accounts::active_id() ];
+	}
+
+	/**
+	 * Checks up to WPWAF_Rule_Check::BATCH zones of one account against the
+	 * Rule Profiles. The screen sends the zones in batches and shows progress.
+	 */
+	public function check_rules(): void {
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$this->require_active_account();
+
+		$zone_ids = $this->posted_zone_ids();
+		if ( empty( $zone_ids ) ) {
+			wp_send_json_error( [ 'message' => 'No zones to check.' ] );
+			wp_die();
+		}
+		if ( count( $zone_ids ) > WPWAF_Rule_Check::BATCH ) {
+			wp_send_json_error( [ 'message' => sprintf( 'Check at most %d zones at a time.', WPWAF_Rule_Check::BATCH ) ] );
+			wp_die();
+		}
+		[ $api ] = $this->posted_account_api();
+		wp_send_json_success( [ 'results' => WPWAF_Rule_Check::check( $api, $zone_ids ) ] );
+		wp_die();
+	}
+
+	/** Every connected account with its zones, for "Check sites" across all accounts. */
+	public function check_accounts(): void {
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$this->require_active_account();
+		wp_send_json_success( [ 'accounts' => WPWAF_Rule_Check::account_zones() ] );
+		wp_die();
+	}
+
+	/** What deploying the posted settings would change on up to BATCH zones. Changes nothing. */
+	public function preview_deploy(): void {
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$this->require_active_account();
+
+		$zone_ids = $this->posted_zone_ids();
+		if ( empty( $zone_ids ) || count( $zone_ids ) > WPWAF_Rule_Check::BATCH ) {
+			wp_send_json_error( [ 'message' => sprintf( 'Preview 1 to %d zones at a time.', WPWAF_Rule_Check::BATCH ) ] );
+			wp_die();
+		}
+		$settings = $this->post_json( 'settings' );
+		if ( ! is_array( $settings ) ) {
+			$settings = WPWAF_Rule_Builder::saved_settings();
+		}
+		$rules = WPWAF_Rule_Builder::build_rules( WPWAF_Rule_Builder::sanitize_settings( $settings ) );
 		if ( empty( $rules ) ) {
 			wp_send_json_error( [ 'message' => 'No rules to deploy. All rules are disabled.' ] );
 			wp_die();
 		}
-		$too_long = WPWAF_Rule_Builder::too_long( $rules );
-		if ( $too_long !== null ) {
-			wp_send_json_error( [ 'message' => $too_long ] );
+		$replace_all = sanitize_text_field( wp_unslash( $_POST['replace_all'] ?? '' ) ) === '1';
+		wp_send_json_success( [ 'results' => WPWAF_Rule_Check::preview( WPWAF_Accounts::api(), $zone_ids, $settings, $replace_all ) ] );
+		wp_die();
+	}
+
+	/**
+	 * Deploys up to BATCH zones of one account, each with its own saved Rule
+	 * Profile. items is JSON: [{zone_id, profile_id}]. Batches of one "Update
+	 * sites" run share a run ID, so they make one history entry.
+	 */
+	public function update_sites(): void {
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$this->require_active_account();
+
+		$items = [];
+		$raw   = $this->post_json( 'items' );
+		foreach ( is_array( $raw ) ? $raw : [] as $it ) {
+			$zid = strtolower( (string) ( $it['zone_id'] ?? '' ) );
+			$pid = sanitize_key( (string) ( $it['profile_id'] ?? '' ) );
+			if ( preg_match( '/^[a-f0-9]{32}$/', $zid ) && $pid !== '' ) {
+				$items[ $zid ] = $pid;
+			}
+		}
+		if ( empty( $items ) || count( $items ) > WPWAF_Rule_Check::BATCH ) {
+			wp_send_json_error( [ 'message' => sprintf( 'Update 1 to %d sites at a time.', WPWAF_Rule_Check::BATCH ) ] );
 			wp_die();
 		}
+		[ $api, $account ] = $this->posted_account_api();
+		$run               = substr( sanitize_key( wp_unslash( $_POST['run'] ?? '' ) ), 0, 32 );
+		wp_send_json_success( [ 'results' => WPWAF_Rule_Check::update( $api, $items, [
+			'account' => $account,
+			'run'     => $run,
+			'names'   => $this->posted_zone_names(),
+		] ) ] );
+		wp_die();
+	}
 
-		$replace_all = ( $_POST['replace_all'] ?? '' ) === '1';
-		$api         = WPWAF_Accounts::api();
-		$results     = [];
-		foreach ( $zone_ids as $zone_id ) {
-			$results[ $zone_id ] = $api->deploy_rules( $zone_id, $rules, $replace_all );
+	/**
+	 * Undoes the last deploy on up to BATCH zones, or on every zone of a
+	 * history entry (event). force=1 undoes zones whose rules changed since.
+	 */
+	public function undo_deploy(): void {
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+
+		$event    = sanitize_key( wp_unslash( $_POST['event'] ?? '' ) );
+		$zone_ids = $event !== '' ? WPWAF_Deploy_History::undoable( $event ) : $this->posted_zone_ids();
+		if ( empty( $zone_ids ) ) {
+			wp_send_json_error( [ 'message' => 'There is nothing left to undo for this deploy.' ] );
+			wp_die();
 		}
+		if ( count( $zone_ids ) > 50 ) {
+			wp_send_json_error( [ 'message' => 'Undo at most 50 zones at a time.' ] );
+			wp_die();
+		}
+		$force = sanitize_text_field( wp_unslash( $_POST['force'] ?? '' ) ) === '1';
+		wp_send_json_success( [ 'results' => WPWAF_Deploy_History::undo( $zone_ids, $force, $this->posted_zone_names() ) ] );
+		wp_die();
+	}
 
-		$success_count = count( array_filter( $results, fn( $r ) => ! empty( $r['success'] ) ) );
-		wp_send_json_success( [
-			'results'       => $results,
-			'success_count' => $success_count,
-			'fail_count'    => count( $results ) - $success_count,
-			'rule_count'    => count( $rules ),
-		] );
+	/** The deploy history, newest first. */
+	public function deploy_history(): void {
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		wp_send_json_success( [ 'events' => WPWAF_Deploy_History::for_display( 100 ) ] );
 		wp_die();
 	}
 
 	public function list_zone_rules(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
 		if ( empty( $zone_id ) ) {
@@ -305,21 +468,18 @@ class WPWAF_Ajax {
 	}
 
 	public function save_settings(): void {
-		$this->check();
-		$settings_raw = wp_unslash( $_POST['settings'] ?? '' );
-		$settings     = json_decode( $settings_raw, associative: true );
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$settings = $this->post_json( 'settings' );
 		if ( ! is_array( $settings ) ) {
 			wp_send_json_error( [ 'message' => 'Invalid settings payload.' ] );
 			wp_die();
 		}
-		// Sanitize before persisting - never store arbitrary JSON from POST.
-		$settings = WPWAF_Rule_Builder::sanitize_settings( $settings );
-		update_option( 'wpwaf_rule_settings', $settings, false );
-
-		// Also persist into the active profile so Save always keeps the profile in sync.
-		$profile_id = sanitize_key( $_POST['active_profile'] ?? 'default' );
+		// Sanitized before saving; also kept in the active profile so Save keeps
+		// the profile in sync.
+		$profile_id = sanitize_key( wp_unslash( $_POST['active_profile'] ?? 'default' ) );
 		$notes      = sanitize_textarea_field( wp_unslash( $_POST['profile_notes'] ?? "\x00" ) );
-		WPWAF_Profiles::save_settings_to_profile( $profile_id, $settings, $notes );
+		WPWAF_Rule_Builder::save( $settings, $profile_id, $notes );
 
 		wp_send_json_success( [ 'message' => 'Settings saved.' ] );
 		wp_die();
@@ -331,8 +491,9 @@ class WPWAF_Ajax {
 	 * saved to the active Rule Profile and returned for the screen.
 	 */
 	public function import_settings(): void {
-		$this->check();
-		$data = json_decode( wp_unslash( $_POST['file'] ?? '' ), associative: true );
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$data = $this->post_json( 'file' );
 		if ( ! is_array( $data ) ) {
 			wp_send_json_error( [ 'message' => 'That file is not valid JSON.' ] );
 			wp_die();
@@ -344,7 +505,7 @@ class WPWAF_Ajax {
 			wp_die();
 		}
 
-		$profile_id = sanitize_key( $_POST['active_profile'] ?? '' );
+		$profile_id = sanitize_key( wp_unslash( $_POST['active_profile'] ?? '' ) );
 		$profiles   = WPWAF_Profiles::all();
 		if ( ! isset( $profiles[ $profile_id ] ) ) $profile_id = WPWAF_Profiles::active_id();
 
@@ -372,7 +533,8 @@ class WPWAF_Ajax {
 	 * parallel, so the Zone Controls switches show each zone's real state.
 	 */
 	public function zone_quick_state(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$ids = array_slice( array_values( array_filter(
 			array_map( 'trim', explode( ',', sanitize_text_field( wp_unslash( $_POST['zone_ids'] ?? '' ) ) ) ),
@@ -400,7 +562,8 @@ class WPWAF_Ajax {
 
 	/** Hides the "rules updated" notice on the WAF Rules screen. */
 	public function dismiss_rules_notice(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		delete_option( 'wpwaf_rules_moved_agents' );
 		wp_send_json_success();
 		wp_die();
@@ -409,8 +572,9 @@ class WPWAF_Ajax {
 	// ── Profile handlers ───────────────────────────────────────────────────────
 
 	public function profile_switch(): void {
-		$this->check();
-		$id = sanitize_key( $_POST['profile_id'] ?? '' );
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$id = sanitize_key( wp_unslash( $_POST['profile_id'] ?? '' ) );
 		if ( empty( $id ) ) {
 			wp_send_json_error( [ 'message' => 'profile_id required.' ] ); wp_die();
 		}
@@ -427,11 +591,11 @@ class WPWAF_Ajax {
 	}
 
 	public function profile_create(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$name         = sanitize_text_field( wp_unslash( $_POST['name'] ?? '' ) );
 		$notes        = sanitize_textarea_field( wp_unslash( $_POST['notes'] ?? '' ) );
-		$settings_raw = wp_unslash( $_POST['settings'] ?? '' );
-		$settings     = json_decode( $settings_raw, associative: true );
+		$settings = $this->post_json( 'settings' );
 		if ( empty( $name ) || ! is_array( $settings ) ) {
 			wp_send_json_error( [ 'message' => 'Name and settings required.' ] ); wp_die();
 		}
@@ -450,8 +614,9 @@ class WPWAF_Ajax {
 	}
 
 	public function profile_save_notes(): void {
-		$this->check();
-		$id    = sanitize_key( $_POST['profile_id'] ?? '' );
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$id    = sanitize_key( wp_unslash( $_POST['profile_id'] ?? '' ) );
 		$notes = sanitize_textarea_field( wp_unslash( $_POST['notes'] ?? '' ) );
 		if ( empty( $id ) ) {
 			wp_send_json_error( [ 'message' => 'profile_id required.' ] ); wp_die();
@@ -462,8 +627,9 @@ class WPWAF_Ajax {
 	}
 
 	public function profile_delete(): void {
-		$this->check();
-		$id = sanitize_key( $_POST['profile_id'] ?? '' );
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$id = sanitize_key( wp_unslash( $_POST['profile_id'] ?? '' ) );
 		if ( $id === 'default' ) {
 			wp_send_json_error( [ 'message' => 'The Default profile cannot be deleted.' ] ); wp_die();
 		}
@@ -482,8 +648,9 @@ class WPWAF_Ajax {
 	// ── Domain profile handlers ────────────────────────────────────────────────
 
 	public function domain_profile_switch(): void {
-		$this->check();
-		$id = sanitize_key( $_POST['profile_id'] ?? '' );
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$id = sanitize_key( wp_unslash( $_POST['profile_id'] ?? '' ) );
 		if ( empty( $id ) ) {
 			wp_send_json_error( [ 'message' => 'profile_id required.' ] ); wp_die();
 		}
@@ -497,9 +664,10 @@ class WPWAF_Ajax {
 	}
 
 	public function domain_profile_save(): void {
-		$this->check();
-		$id      = sanitize_key( $_POST['profile_id'] ?? '' );
-		$raw_ids = json_decode( wp_unslash( $_POST['zone_ids'] ?? '[]' ), true );
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$id      = sanitize_key( wp_unslash( $_POST['profile_id'] ?? '' ) );
+		$raw_ids = $this->post_json( 'zone_ids', '[]' );
 		if ( empty( $id ) || ! is_array( $raw_ids ) ) {
 			wp_send_json_error( [ 'message' => 'profile_id and zone_ids required.' ] ); wp_die();
 		}
@@ -507,16 +675,17 @@ class WPWAF_Ajax {
 		if ( ! isset( $profiles[ $id ] ) ) {
 			wp_send_json_error( [ 'message' => 'Profile not found.' ] ); wp_die();
 		}
-		$profiles[ $id ]['zone_ids'] = array_values( array_map( 'sanitize_text_field', $raw_ids ) );
+		$profiles[ $id ]['zone_ids'] = WPWAF_Domain_Profiles::clean_zone_ids( $raw_ids );
 		update_option( 'wpwaf_domain_profiles', $profiles, false );
 		wp_send_json_success( [ 'message' => 'Domain profile saved.' ] );
 		wp_die();
 	}
 
 	public function domain_profile_create(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$name     = sanitize_text_field( wp_unslash( $_POST['name'] ?? '' ) );
-		$raw_ids  = json_decode( wp_unslash( $_POST['zone_ids'] ?? '[]' ), true );
+		$raw_ids  = $this->post_json( 'zone_ids', '[]' );
 		if ( empty( $name ) || ! is_array( $raw_ids ) ) {
 			wp_send_json_error( [ 'message' => 'Name and zone_ids required.' ] ); wp_die();
 		}
@@ -534,8 +703,9 @@ class WPWAF_Ajax {
 	}
 
 	public function domain_profile_delete(): void {
-		$this->check();
-		$id = sanitize_key( $_POST['profile_id'] ?? '' );
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$id = sanitize_key( wp_unslash( $_POST['profile_id'] ?? '' ) );
 		if ( $id === 'default' ) {
 			wp_send_json_error( [ 'message' => 'The Default domain profile cannot be deleted.' ] ); wp_die();
 		}
@@ -551,9 +721,9 @@ class WPWAF_Ajax {
 	}
 
 	public function preview_rules(): void {
-		$this->check();
-		$settings_raw = wp_unslash( $_POST['settings'] ?? '' );
-		$settings     = json_decode( $settings_raw, associative: true );
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$settings = $this->post_json( 'settings' );
 		if ( ! is_array( $settings ) ) {
 			$settings = WPWAF_Rule_Builder::default_settings();
 		}
@@ -566,7 +736,8 @@ class WPWAF_Ajax {
 	// ── DNS handlers ───────────────────────────────────────────────────────────
 
 	public function dns_list(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
 		if ( empty( $zone_id ) ) {
@@ -579,14 +750,15 @@ class WPWAF_Ajax {
 	}
 
 	public function dns_create(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
 		if ( empty( $zone_id ) ) {
 			wp_send_json_error( [ 'message' => 'zone_id is required.' ] );
 			wp_die();
 		}
-		$raw = json_decode( wp_unslash( $_POST['record'] ?? '{}' ), true ) ?: [];
+		$raw = $this->post_json( 'record', '{}' ) ?: [];
 		$v   = WPWAF_DNS::sanitize_record( $raw );
 		if ( ! $v['valid'] ) {
 			wp_send_json_error( [ 'message' => $v['error'] ] );
@@ -598,7 +770,8 @@ class WPWAF_Ajax {
 	}
 
 	public function dns_update(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id   = $this->cf_id( 'zone_id' );
 		$record_id = $this->cf_id( 'record_id' );
@@ -606,7 +779,7 @@ class WPWAF_Ajax {
 			wp_send_json_error( [ 'message' => 'zone_id and record_id are required.' ] );
 			wp_die();
 		}
-		$raw = json_decode( wp_unslash( $_POST['record'] ?? '{}' ), true ) ?: [];
+		$raw = $this->post_json( 'record', '{}' ) ?: [];
 		$v   = WPWAF_DNS::sanitize_record( $raw );
 		if ( ! $v['valid'] ) {
 			wp_send_json_error( [ 'message' => $v['error'] ] );
@@ -618,7 +791,8 @@ class WPWAF_Ajax {
 	}
 
 	public function dns_delete(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id   = $this->cf_id( 'zone_id' );
 		$record_id = $this->cf_id( 'record_id' );
@@ -632,11 +806,12 @@ class WPWAF_Ajax {
 	}
 
 	public function dns_toggle_proxy(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id   = $this->cf_id( 'zone_id' );
 		$record_id = $this->cf_id( 'record_id' );
-		$proxied   = filter_var( $_POST['proxied'] ?? false, FILTER_VALIDATE_BOOLEAN );
+		$proxied   = filter_var( sanitize_text_field( wp_unslash( $_POST['proxied'] ?? 'false' ) ), FILTER_VALIDATE_BOOLEAN );
 		if ( empty( $zone_id ) || empty( $record_id ) ) {
 			wp_send_json_error( [ 'message' => 'zone_id and record_id are required.' ] );
 			wp_die();
@@ -654,6 +829,7 @@ class WPWAF_Ajax {
 	 * account every other screen uses.
 	 */
 	private function request_api(): WPWAF_API {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Only called after the handler's check_ajax_referer().
 		$id = sanitize_text_field( wp_unslash( $_POST['plugin_account_id'] ?? '' ) );
 		return ( $id !== '' ? WPWAF_Accounts::api_for( $id ) : null ) ?? WPWAF_Accounts::api();
 	}
@@ -691,7 +867,8 @@ class WPWAF_Ajax {
 	// ── Zone status handlers ───────────────────────────────────────────────────
 
 	public function zone_status_sync(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$result = WPWAF_Zone_Status::sync();
 		if ( empty( $result['success'] ) ) {
@@ -707,15 +884,16 @@ class WPWAF_Ajax {
 	}
 
 	public function zone_status_save_settings(): void {
-		$this->check();
-		$raw_zones = $_POST['allowed_zones'] ?? [];
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$raw_zones = isset( $_POST['allowed_zones'] ) && is_array( $_POST['allowed_zones'] )
+			? array_map( 'sanitize_text_field', wp_unslash( $_POST['allowed_zones'] ) )
+			: [];
 		$s = [
-			'enabled'        => filter_var( $_POST['enabled'] ?? true, FILTER_VALIDATE_BOOLEAN ),
-			'sync_interval'  => max( 300, (int) ( $_POST['sync_interval']  ?? 3600 ) ),
-			'days_analytics' => max( 1, min( 30, (int) ( $_POST['days_analytics'] ?? 7 ) ) ),
-			'allowed_zones'  => is_array( $raw_zones )
-				? array_values( array_filter( array_map( 'sanitize_text_field', $raw_zones ) ) )
-				: [],
+			'enabled'        => filter_var( sanitize_text_field( wp_unslash( $_POST['enabled'] ?? 'true' ) ), FILTER_VALIDATE_BOOLEAN ),
+			'sync_interval'  => max( 300, absint( wp_unslash( $_POST['sync_interval']  ?? 3600 ) ) ),
+			'days_analytics' => max( 1, min( 30, absint( wp_unslash( $_POST['days_analytics'] ?? 7 ) ) ) ),
+			'allowed_zones'  => array_values( array_filter( $raw_zones ) ),
 		];
 		WPWAF_Zone_Status::save_settings( $s );
 		wp_send_json_success( [
@@ -732,10 +910,11 @@ class WPWAF_Ajax {
 	 * Falls back to the active account if no plugin_account_id is provided.
 	 */
 	public function get_account_id(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 
-		$plugin_account_id = sanitize_text_field( $_POST['plugin_account_id'] ?? '' );
+		$plugin_account_id = sanitize_text_field( wp_unslash( $_POST['plugin_account_id'] ?? '' ) );
 		$api               = $this->api_for( $plugin_account_id );
 
 		if ( ! $api ) {
@@ -758,10 +937,11 @@ class WPWAF_Ajax {
 	}
 
 	public function ip_rules_list(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$account_id        = $this->cf_id( 'account_id' );
-		$plugin_account_id = sanitize_text_field( $_POST['plugin_account_id'] ?? '' );
+		$plugin_account_id = sanitize_text_field( wp_unslash( $_POST['plugin_account_id'] ?? '' ) );
 		if ( empty( $account_id ) ) {
 			wp_send_json_error( [ 'message' => 'account_id is required.' ] );
 			wp_die();
@@ -776,26 +956,24 @@ class WPWAF_Ajax {
 	}
 
 	public function ip_rules_create(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$account_id = $this->cf_id( 'account_id' );
-		$mode       = sanitize_text_field( $_POST['mode']       ?? '' );
-		$target     = sanitize_text_field( $_POST['target']     ?? 'ip' );
-		$value      = sanitize_text_field( $_POST['value']      ?? '' );
-		$note       = sanitize_text_field( $_POST['note']       ?? '' );
-
-		$allowed_modes   = [ 'whitelist', 'block', 'managed_challenge', 'challenge', 'js_challenge' ];
-		$allowed_targets = [ 'ip', 'ip_range', 'country', 'asn' ];
+		$mode       = sanitize_text_field( wp_unslash( $_POST['mode']       ?? '' ) );
+		$target     = sanitize_text_field( wp_unslash( $_POST['target']     ?? 'ip' ) );
+		$value      = sanitize_text_field( wp_unslash( $_POST['value']      ?? '' ) );
+		$note       = sanitize_text_field( wp_unslash( $_POST['note']       ?? '' ) );
 
 		if ( empty( $account_id ) || empty( $value ) ) {
 			wp_send_json_error( [ 'message' => 'account_id and value are required.' ] );
 			wp_die();
 		}
-		if ( ! in_array( $mode, $allowed_modes, true ) ) {
+		if ( ! in_array( $mode, WPWAF_API::IP_RULE_MODES, true ) ) {
 			wp_send_json_error( [ 'message' => 'Invalid mode.' ] );
 			wp_die();
 		}
-		if ( ! in_array( $target, $allowed_targets, true ) ) {
+		if ( ! in_array( $target, WPWAF_API::IP_RULE_TARGETS, true ) ) {
 			wp_send_json_error( [ 'message' => 'Invalid target type.' ] );
 			wp_die();
 		}
@@ -806,7 +984,7 @@ class WPWAF_Ajax {
 			'notes'         => $note,
 		];
 
-		$plugin_account_id = sanitize_text_field( $_POST['plugin_account_id'] ?? '' );
+		$plugin_account_id = sanitize_text_field( wp_unslash( $_POST['plugin_account_id'] ?? '' ) );
 		$api    = $this->api_for( $plugin_account_id ) ?? WPWAF_Accounts::api();
 		$result = $api->create_ip_rule( $account_id, $data );
 		$result['success'] ? wp_send_json_success( $result ) : wp_send_json_error( $result );
@@ -814,12 +992,13 @@ class WPWAF_Ajax {
 	}
 
 	public function ip_rules_update(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$account_id = $this->cf_id( 'account_id' );
 		$rule_id    = $this->cf_id( 'rule_id' );
-		$note       = sanitize_text_field( $_POST['note']       ?? '' );
-		$mode       = sanitize_text_field( $_POST['mode']       ?? '' );
+		$note       = sanitize_text_field( wp_unslash( $_POST['note']       ?? '' ) );
+		$mode       = sanitize_text_field( wp_unslash( $_POST['mode']       ?? '' ) );
 
 		if ( empty( $account_id ) || empty( $rule_id ) ) {
 			wp_send_json_error( [ 'message' => 'account_id and rule_id are required.' ] );
@@ -827,12 +1006,11 @@ class WPWAF_Ajax {
 		}
 
 		$data = [ 'notes' => $note ];
-		$allowed_modes = [ 'whitelist', 'block', 'managed_challenge', 'challenge', 'js_challenge' ];
-		if ( $mode !== '' && in_array( $mode, $allowed_modes, true ) ) {
+		if ( $mode !== '' && in_array( $mode, WPWAF_API::IP_RULE_MODES, true ) ) {
 			$data['mode'] = $mode;
 		}
 
-		$plugin_account_id = sanitize_text_field( $_POST['plugin_account_id'] ?? '' );
+		$plugin_account_id = sanitize_text_field( wp_unslash( $_POST['plugin_account_id'] ?? '' ) );
 		$api    = $this->api_for( $plugin_account_id ) ?? WPWAF_Accounts::api();
 		$result = $api->update_ip_rule( $account_id, $rule_id, $data );
 		$result['success'] ? wp_send_json_success( $result ) : wp_send_json_error( $result );
@@ -840,7 +1018,8 @@ class WPWAF_Ajax {
 	}
 
 	public function ip_rules_delete(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$account_id = $this->cf_id( 'account_id' );
 		$rule_id    = $this->cf_id( 'rule_id' );
@@ -848,7 +1027,7 @@ class WPWAF_Ajax {
 			wp_send_json_error( [ 'message' => 'account_id and rule_id are required.' ] );
 			wp_die();
 		}
-		$plugin_account_id = sanitize_text_field( $_POST['plugin_account_id'] ?? '' );
+		$plugin_account_id = sanitize_text_field( wp_unslash( $_POST['plugin_account_id'] ?? '' ) );
 		$api    = $this->api_for( $plugin_account_id ) ?? WPWAF_Accounts::api();
 		$result = $api->delete_ip_rule( $account_id, $rule_id );
 		$result['success'] ? wp_send_json_success( [] ) : wp_send_json_error( $result );
@@ -858,146 +1037,66 @@ class WPWAF_Ajax {
 	// ── Zone Controls ──────────────────────────────────────────────────────────
 
 	public function purge_cache(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
-		$mode    = sanitize_key( $_POST['mode'] ?? 'all' );
+		$mode    = sanitize_key( wp_unslash( $_POST['mode'] ?? 'all' ) );
 
 		if ( empty( $zone_id ) ) {
 			wp_send_json_error( [ 'message' => 'zone_id is required.' ] );
 			wp_die();
 		}
 
-		// One item per line. Cloudflare accepts up to 100 items per purge request.
-		$lines = array_values( array_filter( array_map( 'trim',
-			explode( "\n", str_replace( "\r", '', (string) wp_unslash( $_POST['urls'] ?? $_POST['items'] ?? '' ) ) )
-		), 'strlen' ) );
-
-		switch ( $mode ) {
-			case 'urls':
-				// Full URLs. A line without a scheme is treated as https, since
-				// purging the http:// copy would leave the https:// page cached.
-				$items = [];
-				foreach ( $lines as $line ) {
-					if ( ! preg_match( '#^https?://#i', $line ) ) {
-						$line = 'https://' . ltrim( $line, '/' );
-					}
-					$url = esc_url_raw( $line, [ 'http', 'https' ] );
-					if ( $url !== '' ) {
-						$items[] = $url;
-					}
-				}
-				$field = 'files';
-				break;
-			case 'hosts':
-				// Hostnames only, such as www.example.com.
-				$items = [];
-				foreach ( $lines as $line ) {
-					$host = strtolower( (string) preg_replace( '#^[a-z]+://#i', '', $line ) );
-					$host = rtrim( explode( '/', $host )[0], '.' );
-					if ( preg_match( '/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/', $host ) ) {
-						$items[] = $host;
-					}
-				}
-				$field = 'hosts';
-				break;
-			case 'prefixes':
-				// A hostname followed by a path, such as www.example.com/blog/ (no scheme).
-				$items = [];
-				foreach ( $lines as $line ) {
-					$prefix = (string) preg_replace( '#^[a-z]+://#i', '', $line );
-					if ( preg_match( '#^[a-z0-9.-]+\.[a-z0-9-]{2,63}/\S*$#i', $prefix ) ) {
-						$items[] = $prefix;
-					}
-				}
-				$field = 'prefixes';
-				break;
-			case 'tags':
-				$items = array_values( array_filter( array_map( 'sanitize_text_field', $lines ) ) );
-				$field = 'tags';
-				break;
-			case 'all':
-				$items = [ true ];
-				$field = 'purge_everything';
-				break;
-			default:
-				wp_send_json_error( [ 'message' => 'Unknown purge type.' ] );
-				wp_die();
-				return;
-		}
-
-		if ( $field !== 'purge_everything' ) {
-			$items = array_values( array_unique( $items ) );
-			if ( empty( $items ) ) {
-				wp_send_json_error( [ 'message' => 'Nothing valid to purge. Check the format and enter one item per line.' ] );
-				wp_die();
-			}
-			if ( count( $items ) > 100 ) {
-				wp_send_json_error( [ 'message' => 'Cloudflare accepts up to 100 items per purge. Split the list and purge in batches.' ] );
-				wp_die();
-			}
-			$data = [ $field => $items ];
-		} else {
-			$data = [ 'purge_everything' => true ];
+		// One item per line; WPWAF_API::purge_request() validates each item for the
+		// purge type (esc_url_raw(), hostname and prefix patterns,
+		// sanitize_text_field() for tags). sanitize_text_field() is not used here
+		// because it would strip percent-encoding from URLs.
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$input = (string) wp_unslash( $_POST['urls'] ?? $_POST['items'] ?? '' );
+		$data  = WPWAF_API::purge_request( $mode, explode( "\n", str_replace( "\r", '', $input ) ) );
+		if ( is_wp_error( $data ) ) {
+			wp_send_json_error( [ 'message' => $data->get_error_message() ] );
+			wp_die();
 		}
 
 		$result = WPWAF_Accounts::api()->purge_cache( $zone_id, $data );
-		$result['success'] ? wp_send_json_success( [ 'count' => $field === 'purge_everything' ? 0 : count( $items ) ] ) : wp_send_json_error( $result );
+		$result['success'] ? wp_send_json_success( [ 'count' => isset( $data['purge_everything'] ) ? 0 : count( (array) reset( $data ) ) ] ) : wp_send_json_error( $result );
 		wp_die();
 	}
 
 	public function zone_settings_load(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
 		if ( empty( $zone_id ) ) {
 			wp_send_json_error( [ 'message' => 'zone_id is required.' ] );
 			wp_die();
 		}
-		$result = WPWAF_Accounts::api()->get_zone_controls( $zone_id, [
-			'security_level', 'development_mode', 'ssl', 'always_use_https', 'cache_level',
-			'browser_cache_ttl', 'rocket_loader', 'hotlink_protection', 'email_obfuscation',
-		] );
+		$result = WPWAF_Accounts::api()->get_zone_controls( $zone_id, WPWAF_API::ZONE_CONTROL_SETTINGS );
 		$result['success'] ? wp_send_json_success( $result ) : wp_send_json_error( $result );
 		wp_die();
 	}
 
 	public function zone_setting_update(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
-		$key     = sanitize_key( $_POST['key']     ?? '' );
+		$key     = sanitize_key( wp_unslash( $_POST['key']     ?? '' ) );
 		$value   = sanitize_text_field( wp_unslash( $_POST['value'] ?? '' ) );
 
-		// Allowlist which settings can be updated for security
-		$allowed_keys = [
-			'security_level', 'development_mode', 'ssl', 'always_use_https',
-			'cache_level', 'browser_cache_ttl', 'rocket_loader', 'always_online',
-			'hotlink_protection', 'email_obfuscation', 'browser_check', 'challenge_ttl',
-		];
-		if ( ! in_array( $key, $allowed_keys, true ) ) {
-			wp_send_json_error( [ 'message' => "Setting '{$key}' cannot be updated." ] );
+		if ( empty( $zone_id ) ) {
+			wp_send_json_error( [ 'message' => 'zone_id is required.' ] );
 			wp_die();
 		}
-
-		// Values Cloudflare accepts for the settings the screen edits.
-		$allowed_values = [
-			'security_level'     => [ 'under_attack', 'medium' ],
-			'development_mode'   => [ 'on', 'off' ],
-			'ssl'                => [ 'off', 'flexible', 'full', 'strict' ],
-			'always_use_https'   => [ 'on', 'off' ],
-			'cache_level'        => [ 'aggressive', 'basic', 'simplified' ],
-			'rocket_loader'      => [ 'on', 'off' ],
-			'always_online'      => [ 'on', 'off' ],
-			'hotlink_protection' => [ 'on', 'off' ],
-			'email_obfuscation'  => [ 'on', 'off' ],
-			'browser_check'      => [ 'on', 'off' ],
-		];
-		if ( isset( $allowed_values[ $key ] ) && ! in_array( $value, $allowed_values[ $key ], true ) ) {
-			wp_send_json_error( [ 'message' => "Value '{$value}' is not valid for {$key}." ] );
+		// Only the settings and values in WPWAF_API::EDITABLE_ZONE_SETTINGS.
+		$typed = WPWAF_API::zone_setting_value( $key, $value );
+		if ( is_wp_error( $typed ) ) {
+			wp_send_json_error( [ 'message' => $typed->get_error_message() ] );
 			wp_die();
 		}
-		$typed = in_array( $key, [ 'browser_cache_ttl', 'challenge_ttl' ], true ) ? (int) $value : $value;
 
 		$result = WPWAF_Accounts::api()->update_zone_setting_direct( $zone_id, $key, $typed );
 		$result['success'] ? wp_send_json_success( $result ) : wp_send_json_error( $result );
@@ -1006,14 +1105,15 @@ class WPWAF_Ajax {
 
 	/** Smart Tiered Cache on or off for a zone. */
 	public function zone_tiered_cache(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
 		if ( empty( $zone_id ) ) {
 			wp_send_json_error( [ 'message' => 'zone_id is required.' ] );
 			wp_die();
 		}
-		$on     = filter_var( $_POST['value'] ?? false, FILTER_VALIDATE_BOOLEAN );
+		$on     = filter_var( sanitize_text_field( wp_unslash( $_POST['value'] ?? 'false' ) ), FILTER_VALIDATE_BOOLEAN );
 		$result = WPWAF_Accounts::api()->set_smart_tiered_cache( $zone_id, $on );
 		$result['success'] ? wp_send_json_success( $result ) : wp_send_json_error( $result );
 		wp_die();
@@ -1021,15 +1121,16 @@ class WPWAF_Ajax {
 
 	/** Managed Transforms: add security headers / remove X-Powered-By. */
 	public function zone_managed_header(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id      = $this->cf_id( 'zone_id' );
-		$transform_id = sanitize_text_field( $_POST['transform'] ?? '' );
+		$transform_id = sanitize_text_field( wp_unslash( $_POST['transform'] ?? '' ) );
 		if ( empty( $zone_id ) || ! in_array( $transform_id, [ 'add_security_headers', 'remove_x-powered-by_header' ], true ) ) {
 			wp_send_json_error( [ 'message' => 'zone_id and a supported transform are required.' ] );
 			wp_die();
 		}
-		$enabled = filter_var( $_POST['value'] ?? false, FILTER_VALIDATE_BOOLEAN );
+		$enabled = filter_var( sanitize_text_field( wp_unslash( $_POST['value'] ?? 'false' ) ), FILTER_VALIDATE_BOOLEAN );
 		$result  = WPWAF_Accounts::api()->set_managed_response_header( $zone_id, $transform_id, $enabled );
 		if ( ! $result['success'] && $this->is_permission_error( $result['message'] ?? '' ) ) {
 			$result['message'] = 'Your API token needs Zone → Managed Headers → Edit for security headers. (' . $result['message'] . ')';
@@ -1041,12 +1142,13 @@ class WPWAF_Ajax {
 	// ── Security Events ────────────────────────────────────────────────────────
 
 	public function security_events(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
-		$limit   = min( 500, max( 10, (int) ( $_POST['limit']   ?? 100 ) ) );
-		$action  = sanitize_text_field( $_POST['action_filter'] ?? '' );
-		$hours   = min( 720, max( 1, (int) ( $_POST['hours']    ?? 24 ) ) );
+		$limit   = min( 500, max( 10, absint( wp_unslash( $_POST['limit']   ?? 100 ) ) ) );
+		$action  = sanitize_text_field( wp_unslash( $_POST['action_filter'] ?? '' ) );
+		$hours   = min( 720, max( 1, absint( wp_unslash( $_POST['hours']    ?? 24 ) ) ) );
 
 		if ( empty( $zone_id ) ) {
 			wp_send_json_error( [ 'message' => 'zone_id is required.' ] );
@@ -1057,6 +1159,10 @@ class WPWAF_Ajax {
 		if ( ! $result['success'] ) {
 			wp_send_json_error( $result );
 		} else {
+			// Plain names for the feature that acted, the same ones the client reports use.
+			foreach ( $result['events'] as $i => $event ) {
+				$result['events'][ $i ]['source_label'] = WPWAF_Reports::source_name( (string) ( $event['source'] ?? '' ) );
+			}
 			wp_send_json_success( $result );
 		}
 		wp_die();
@@ -1065,13 +1171,15 @@ class WPWAF_Ajax {
 	// ── Plugin settings ────────────────────────────────────────────────────────
 
 	public function save_plugin_settings(): void {
-		$this->check();
-		$raw = json_decode( wp_unslash( $_POST['settings'] ?? '{}' ), associative: true );
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$raw = $this->post_json( 'settings', '{}' );
 		if ( ! is_array( $raw ) ) {
 			wp_send_json_error( [ 'message' => 'Invalid settings payload.' ] );
 			wp_die();
 		}
 		$saved = WPWAF_Settings::save( $raw );
+		WPWAF_Rule_Check_Daily::ensure_cron(); // Start or stop the daily rule check now.
 
 		// Sync analytics settings into zone status module if changed.
 		if ( isset( $raw['analytics_auto_sync'], $raw['analytics_interval'], $raw['analytics_days'] ) ) {
@@ -1087,7 +1195,8 @@ class WPWAF_Ajax {
 	}
 
 	public function load_zones_for_settings(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		if ( ! WPWAF_Accounts::active() ) {
 			wp_send_json_success( [ 'zones' => [] ] );
 			wp_die();
@@ -1104,7 +1213,8 @@ class WPWAF_Ajax {
 	// ── Email Routing handlers ────────────────────────────────────────────────
 
 	public function email_addresses_list(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$account_id = $this->cf_id( 'account_id' );
 		$zone_id    = $this->cf_id( 'zone_id' );
@@ -1125,9 +1235,10 @@ class WPWAF_Ajax {
 	}
 
 	public function email_address_create(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
-		$email = sanitize_email( $_POST['email'] ?? '' );
+		$email = sanitize_email( wp_unslash( $_POST['email'] ?? '' ) );
 		if ( empty( $email ) ) {
 			wp_send_json_error( [ 'message' => 'Valid email address required.' ] ); wp_die();
 		}
@@ -1144,7 +1255,8 @@ class WPWAF_Ajax {
 	}
 
 	public function catch_all_get(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
 		if ( empty( $zone_id ) ) { wp_send_json_error( [ 'message' => 'zone_id required.' ] ); wp_die(); }
@@ -1154,12 +1266,13 @@ class WPWAF_Ajax {
 	}
 
 	public function catch_all_update(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id  = $this->cf_id( 'zone_id' );
-		$action   = sanitize_text_field( $_POST['action_type'] ?? 'drop' );
-		$dest     = sanitize_email( $_POST['destination'] ?? '' );
-		$enabled  = filter_var( $_POST['enabled'] ?? true, FILTER_VALIDATE_BOOLEAN );
+		$action   = sanitize_text_field( wp_unslash( $_POST['action_type'] ?? 'drop' ) );
+		$dest     = sanitize_email( wp_unslash( $_POST['destination'] ?? '' ) );
+		$enabled  = filter_var( sanitize_text_field( wp_unslash( $_POST['enabled'] ?? 'true' ) ), FILTER_VALIDATE_BOOLEAN );
 		if ( empty( $zone_id ) ) { wp_send_json_error( [ 'message' => 'zone_id required.' ] ); wp_die(); }
 		$allowed = [ 'forward', 'drop', 'worker' ];
 		if ( ! in_array( $action, $allowed, true ) ) { wp_send_json_error( [ 'message' => 'Invalid action.' ] ); wp_die(); }
@@ -1175,7 +1288,8 @@ class WPWAF_Ajax {
 	}
 
 	public function email_routing_get(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
 		if ( empty( $zone_id ) ) { wp_send_json_error( [ 'message' => 'zone_id required.' ] ); wp_die(); }
@@ -1185,10 +1299,11 @@ class WPWAF_Ajax {
 	}
 
 	public function email_routing_toggle(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
-		$enable  = filter_var( $_POST['enable'] ?? false, FILTER_VALIDATE_BOOLEAN );
+		$enable  = filter_var( sanitize_text_field( wp_unslash( $_POST['enable'] ?? 'false' ) ), FILTER_VALIDATE_BOOLEAN );
 		if ( empty( $zone_id ) ) { wp_send_json_error( [ 'message' => 'zone_id required.' ] ); wp_die(); }
 		$api    = $this->request_api();
 		$result = $enable ? $api->enable_email_routing( $zone_id ) : $api->disable_email_routing( $zone_id );
@@ -1197,7 +1312,8 @@ class WPWAF_Ajax {
 	}
 
 	public function email_rules_list(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
 		if ( empty( $zone_id ) ) { wp_send_json_error( [ 'message' => 'zone_id required.' ] ); wp_die(); }
@@ -1207,13 +1323,14 @@ class WPWAF_Ajax {
 	}
 
 	public function email_rule_create(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id     = $this->cf_id( 'zone_id' );
-		$from        = sanitize_email(      $_POST['from']        ?? '' );
-		$to          = sanitize_email(      $_POST['to']          ?? '' );
-		$name        = sanitize_text_field( $_POST['name']        ?? '' );
-		$action_type = sanitize_text_field( $_POST['action_type'] ?? 'forward' );
+		$from        = sanitize_email( wp_unslash( $_POST['from']        ?? '' ) );
+		$to          = sanitize_email( wp_unslash( $_POST['to']          ?? '' ) );
+		$name        = sanitize_text_field( wp_unslash( $_POST['name']        ?? '' ) );
+		$action_type = sanitize_text_field( wp_unslash( $_POST['action_type'] ?? 'forward' ) );
 		if ( empty( $zone_id ) || empty( $from ) || empty( $to ) ) {
 			wp_send_json_error( [ 'message' => 'zone_id, from, and to are required.' ] ); wp_die();
 		}
@@ -1233,12 +1350,13 @@ class WPWAF_Ajax {
 	}
 
 	public function email_rule_update(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
 		$rule_id = $this->cf_id( 'rule_id' );
-		$enabled = filter_var( $_POST['enabled'] ?? true, FILTER_VALIDATE_BOOLEAN );
-		$raw     = json_decode( wp_unslash( $_POST['rule'] ?? '{}' ), true ) ?: [];
+		$enabled = filter_var( sanitize_text_field( wp_unslash( $_POST['enabled'] ?? 'true' ) ), FILTER_VALIDATE_BOOLEAN );
+		$raw     = $this->post_json( 'rule', '{}' ) ?: [];
 		if ( empty( $zone_id ) || empty( $rule_id ) ) {
 			wp_send_json_error( [ 'message' => 'zone_id and rule_id required.' ] ); wp_die();
 		}
@@ -1269,7 +1387,8 @@ class WPWAF_Ajax {
 	}
 
 	public function email_rule_delete(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$this->require_active_account();
 		$zone_id = $this->cf_id( 'zone_id' );
 		$rule_id = $this->cf_id( 'rule_id' );
@@ -1284,9 +1403,9 @@ class WPWAF_Ajax {
 	// ── Access control ─────────────────────────────────────────────────────────
 
 	public function save_access_users(): void {
-		$this->check();
-		$raw      = wp_unslash( $_POST['user_ids'] ?? '[]' );
-		$user_ids = json_decode( $raw, true );
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
+		$user_ids = $this->post_json( 'user_ids', '[]' );
 		if ( ! is_array( $user_ids ) ) {
 			wp_send_json_error( [ 'message' => 'Invalid payload.' ] ); wp_die();
 		}
@@ -1304,7 +1423,8 @@ class WPWAF_Ajax {
 	// ── Zone flares ────────────────────────────────────────────────────────────
 
 	public function save_zone_flare(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$zone_id      = sanitize_text_field( wp_unslash( $_POST['zone_id']      ?? '' ) );
 		$flare_id     = sanitize_text_field( wp_unslash( $_POST['flare_id']     ?? '' ) );
 		$custom_label = sanitize_text_field( wp_unslash( $_POST['custom_label'] ?? '' ) );
@@ -1319,7 +1439,8 @@ class WPWAF_Ajax {
 	// ── Test connection ────────────────────────────────────────────────────────
 
 	public function test_connection(): void {
-		$this->check();
+		check_ajax_referer( 'wpwaf_nonce', 'nonce' );
+		$this->require_access();
 		$active = WPWAF_Accounts::active();
 		if ( ! $active ) {
 			wp_send_json_error( [ 'message' => 'No account connected.' ] ); wp_die();

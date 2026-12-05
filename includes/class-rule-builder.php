@@ -456,6 +456,108 @@ class WPWAF_Rule_Builder {
 		return null;
 	}
 
+	/**
+	 * Saves rule settings: sanitizes them, stores them as the current settings
+	 * and in the given Rule Profile (notes too, unless left as "\x00").
+	 * Returns what was saved.
+	 */
+	public static function save( array $settings, string $profile_id, string $notes = "\x00" ): array {
+		$settings = self::sanitize_settings( $settings );
+		update_option( 'wpwaf_rule_settings', $settings, false );
+		WPWAF_Profiles::save_settings_to_profile( $profile_id, $settings, $notes );
+		return $settings;
+	}
+
+	/**
+	 * The saved rule settings, in the current format: the active Rule
+	 * Profile's, as the WAF Rules screen shows them. ('wpwaf_rule_settings'
+	 * is only a copy of the last save, so it is out of date after the screen
+	 * switches to another profile.)
+	 */
+	public static function saved_settings(): array {
+		$saved = WPWAF_Profiles::active_settings();
+		return self::sanitize_settings( is_array( $saved ) ? $saved : self::default_settings() );
+	}
+
+	/**
+	 * Builds the rules from settings and deploys them to each zone. The
+	 * plugin's rules are updated in place; other custom rules are kept unless
+	 * $replace_all is true. Each deploy is recorded for the rule check, kept
+	 * in the deploy history, and the rules it replaced are saved so it can be
+	 * undone.
+	 *
+	 * @param string[] $zone_ids Cloudflare zone IDs.
+	 * @param array    $context  Optional: 'profile' (Rule Profile ID the settings
+	 *                           belong to; default the active one), 'account'
+	 *                           (default the active one), 'action' ('deploy' or
+	 *                           'update'), 'run' (groups batches into one history
+	 *                           entry) and 'names' (zone ID => domain, for the history).
+	 * @return array{results: array<string, array>, success_count: int, fail_count: int, rule_count: int, event: string}|WP_Error
+	 *         Per-zone results, or a WP_Error when there is nothing to deploy
+	 *         or a rule is over Cloudflare's length limit.
+	 */
+	public static function deploy( WPWAF_API $api, array $zone_ids, array $settings, bool $replace_all = false, array $context = [] ) {
+		$rules = self::build_rules( self::sanitize_settings( $settings ) );
+		if ( empty( $rules ) ) {
+			return new WP_Error( 'wpwaf_no_rules', 'No rules to deploy. All rules are disabled.' );
+		}
+		$too_long = self::too_long( $rules );
+		if ( $too_long !== null ) {
+			return new WP_Error( 'wpwaf_rule_too_long', $too_long );
+		}
+		$profile_id = (string) ( $context['profile'] ?? WPWAF_Profiles::active_id() );
+		$before     = WPWAF_Rule_Check::log();
+		$results    = [];
+		$deployed   = [];
+		$previous   = [];
+		foreach ( $zone_ids as $zone_id ) {
+			$zone_id             = (string) $zone_id;
+			$results[ $zone_id ] = $api->deploy_rules( $zone_id, $rules, $replace_all );
+			if ( ! empty( $results[ $zone_id ]['success'] ) ) {
+				$deployed[ $zone_id ] = empty( $results[ $zone_id ]['phases_removed'] ) ? $rules : self::without_restricted_phases( $rules );
+				$previous[ $zone_id ] = (array) ( $results[ $zone_id ]['previous'] ?? [] );
+			}
+			unset( $results[ $zone_id ]['previous'] );
+		}
+		WPWAF_Rule_Check::record( $deployed, $settings, $profile_id );
+		$event = WPWAF_Deploy_History::deployed( $results, $previous, $before, [
+			'action'      => (string) ( $context['action'] ?? 'deploy' ),
+			'run'         => (string) ( $context['run'] ?? '' ),
+			'account'     => (string) ( $context['account'] ?? WPWAF_Accounts::active_id() ),
+			'names'       => (array) ( $context['names'] ?? [] ),
+			'profile'     => $profile_id,
+			'replace_all' => $replace_all,
+		] );
+		$success_count = count( $deployed );
+		return [
+			'results'       => $results,
+			'success_count' => $success_count,
+			'fail_count'    => count( $results ) - $success_count,
+			'rule_count'    => count( $rules ),
+			'event'         => $event,
+		];
+	}
+
+	/**
+	 * The rules as a plan that cannot skip some phases accepts them (Cloudflare
+	 * error 20120, for example on Free): Rule 1 without the Super Bot Fight
+	 * Mode phase. Deploy retries with these, and the rule check accepts them.
+	 */
+	public static function without_restricted_phases( array $rules ): array {
+		$restricted = [ 'http_request_firewall_custom', 'http_request_sbfm' ];
+		return array_map( static function ( array $rule ) use ( $restricted ) {
+			if ( ( $rule['action'] ?? '' ) === 'skip' && isset( $rule['action_parameters']['phases'] ) ) {
+				$phases = array_values( array_diff( (array) $rule['action_parameters']['phases'], $restricted ) );
+				if ( empty( $phases ) ) {
+					unset( $rule['action_parameters']['phases'] );
+				} else {
+					$rule['action_parameters']['phases'] = $phases;
+				}
+			}
+			return $rule;
+		}, $rules );
+	}
+
 	/** Lower-cased substring match, as wafrules.com writes it. */
 	private static function lc( string $field, string $needle ): string {
 		$needle = str_replace( [ '\\', '"' ], [ '\\\\', '\\"' ], $needle );

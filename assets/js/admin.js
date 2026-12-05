@@ -612,17 +612,19 @@
 		if (!btn) return;
 		btn.disabled = n === 0;
 		btn.innerHTML = '<span class="dashicons dashicons-upload"></span> Deploy to ' + n + ' Zone' + (n !== 1 ? 's' : '');
+		const pv = qs('#cfwaf-preview-deploy');
+		if (pv) pv.disabled = n === 0;
 	}
 
 	on(qs('#cfwaf-confirm-deploy'), 'click', function () {
 		const ids = qsa('.cfwaf-zone-check:checked').map(function (cb) { return cb.value; });
 		if (!ids.length) return;
 		const replaceAll = qs('#cfwaf-replace-all') && qs('#cfwaf-replace-all').checked;
-		if (replaceAll && !window.confirm('Replace all custom rules in ' + ids.length + ' zone(s)? Custom rules you created in Cloudflare will be deleted and only the plugin\'s rules will remain.')) return;
+		if (replaceAll && !window.confirm('Replace all custom rules in ' + ids.length + ' zone(s)? Custom rules you created in Cloudflare will be deleted and only the plugin\'s rules will remain. You can undo this deploy afterwards.')) return;
 		const btn = qs('#cfwaf-confirm-deploy');
-		btn.innerHTML = '<span class="dashicons dashicons-update"></span> Deploying\u2026';
+		btn.innerHTML = '<span class="dashicons dashicons-update"></span> Deploying…';
 		btn.disabled  = true;
-		ajax('wpwaf_deploy_rules', { zone_ids: ids, settings: JSON.stringify(settings), replace_all: replaceAll ? '1' : '0' }, function (res) {
+		ajax('wpwaf_deploy_rules', { zone_ids: ids, settings: JSON.stringify(settings), replace_all: replaceAll ? '1' : '0', zone_names: JSON.stringify(namesFor(ids)) }, function (res) {
 			btn.disabled = false;
 			updateDeployBtn();
 			const resultsEl = qs('#cfwaf-deploy-results');
@@ -634,24 +636,542 @@
 				return;
 			}
 			const results = (res.data && res.data.results) ? res.data.results : {};
-			let html = '';
-			Object.keys(results).forEach(function (zid) {
-				const r    = results[zid];
-				const zone = zones.find(function (z) { return z.id === zid; });
-				const name = escHtml(zone ? zone.name : zid);
-				const cls  = r.success ? 'ok' : 'fail';
-				const icon = window.wpwafIcon(r.success ? 'check' : 'x');
-				const detail = escHtml(r.message || (r.success ? 'Rules deployed successfully' : 'Unknown error'));
-				html += '<div class="cfwaf-result-item ' + cls + '">' + icon + ' <strong>' + name + '</strong>: ' + detail + '</div>';
-			});
-			resultsEl.innerHTML = html;
+			const okIds   = Object.keys(results).filter(function (zid) { return results[zid].success; });
+			resultsEl.innerHTML = resultItems(results) + (okIds.length ? undoBar(okIds, 'deploy') : '');
+			hidePreview();
 			const sc = (res.data && res.data.success_count) || 0;
 			const rc = (res.data && res.data.rule_count)    || 0;
 			const fc = (res.data && res.data.fail_count)    || 0;
 			if (sc > 0) toast('Deployed ' + rc + ' rules to ' + sc + ' zone(s)!');
 			if (fc > 0) toast(fc + ' zone(s) failed. See the results below.', 'error');
+			historyLoaded = false;
+			recheck(okIds);
 		});
 	});
+
+	/** Result lines for a deploy, update or undo: zone ID => {success, message}. */
+	function resultItems(results) {
+		return Object.keys(results).map(function (zid) {
+			const r      = results[zid];
+			const cls    = r.success ? 'ok' : 'fail';
+			const icon   = window.wpwafIcon(r.success ? 'check' : 'x');
+			const extra  = r.profile_name ? ' (' + escHtml(r.profile_name) + ')' : '';
+			const detail = escHtml(r.message || (r.success ? 'Done.' : 'Unknown error'));
+			return '<div class="cfwaf-result-item ' + cls + '">' + icon + ' <strong>' + escHtml(zoneName(zid)) + '</strong>' + extra + ': ' + detail + '</div>';
+		}).join('');
+	}
+
+	function namesFor(ids) {
+		const out = {};
+		ids.forEach(function (zid) { out[zid] = zoneName(zid); });
+		return out;
+	}
+
+	function zoneName(zid) {
+		const z = zones.find(function (x) { return x.id === zid; });
+		if (z) return z.name;
+		if (checkResults[zid] && checkResults[zid].name) return checkResults[zid].name;
+		return historyNames[zid] || zid;
+	}
+
+	function batchesOf(list) {
+		const size = parseInt(WAF.check_batch, 10) || 10;
+		const out  = [];
+		for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+		return out;
+	}
+
+	// ── Preview: what a deploy would change ───────────────────────────────────
+
+	function hidePreview() {
+		const el = qs('#cfwaf-preview');
+		if (el) { el.hidden = true; el.innerHTML = ''; }
+	}
+
+	on(qs('#cfwaf-preview-deploy'), 'click', function () {
+		const ids = qsa('.cfwaf-zone-check:checked').map(function (cb) { return cb.value; });
+		const el  = qs('#cfwaf-preview');
+		if (!ids.length || !el) return;
+		const btn        = this;
+		const replaceAll = qs('#cfwaf-replace-all') && qs('#cfwaf-replace-all').checked;
+		const batches    = batchesOf(ids);
+		const results    = [];
+		btn.disabled     = true;
+		el.hidden        = false;
+		el.innerHTML     = '<p class="cfwaf-hint" role="status">Comparing the rules on ' + ids.length + ' site' + (ids.length !== 1 ? 's' : '') + '…</p>';
+		(function next() {
+			if (!batches.length) {
+				btn.disabled = false;
+				renderPreview(el, results);
+				return;
+			}
+			const batch = batches.shift();
+			ajax('wpwaf_preview_deploy', { zone_ids: batch, settings: JSON.stringify(settings), replace_all: replaceAll ? '1' : '0' }, function (res) {
+				if (!res.success) {
+					batch.forEach(function (zid) { results.push({ zone_id: zid, status: 'error', message: (res.data && res.data.message) || 'The preview failed.', changes: [] }); });
+				} else {
+					(res.data.results || []).forEach(function (r) { results.push(r); });
+				}
+				next();
+			});
+		})();
+	});
+
+	function renderPreview(el, results) {
+		const changing = results.filter(function (r) { return r.status === 'changes'; });
+		const same     = results.filter(function (r) { return r.status === 'same'; });
+		const errors   = results.filter(function (r) { return r.status === 'error'; });
+		let html = '<div class="cfwaf-preview__head"><strong>Preview: ' + changing.length + ' of ' + results.length + ' site' + (results.length !== 1 ? 's' : '') + ' would change</strong>' +
+			'<button type="button" class="cfwaf-btn cfwaf-btn-sm" id="cfwaf-preview-close">Close</button></div>' +
+			'<p class="cfwaf-hint">Nothing has been changed yet. This compares the settings on this screen with the rules on each site now.</p>';
+		changing.forEach(function (r) {
+			html += '<div class="cfwaf-preview__zone"><div class="cfwaf-preview__name">' + escHtml(zoneName(r.zone_id)) + '</div><ul class="cfwaf-preview__list">';
+			(r.changes || []).forEach(function (c) {
+				const kind = { add: 'added', remove: 'removed', change: 'changes' }[c.kind] || c.kind;
+				html += '<li><strong>' + escHtml(c.rule) + '</strong> <span class="cfwaf-preview__kind cfwaf-preview__kind--' + escHtml(c.kind) + '">' + escHtml(kind) + '</span>';
+				if (c.notes && c.notes.length) html += ' ' + escHtml(c.notes.join(' '));
+				if ((c.added && c.added.length) || (c.removed && c.removed.length)) {
+					html += '<ul class="cfwaf-preview__diff">';
+					(c.added || []).forEach(function (t) { html += '<li class="plus"><span aria-hidden="true">+</span> <code>' + escHtml(t) + '</code></li>'; });
+					(c.removed || []).forEach(function (t) { html += '<li class="minus"><span aria-hidden="true">&minus;</span> <code>' + escHtml(t) + '</code></li>'; });
+					html += '</ul>';
+				}
+				html += '</li>';
+			});
+			if (r.others_removed) html += '<li><strong>Other custom rules</strong> <span class="cfwaf-preview__kind cfwaf-preview__kind--remove">removed</span> Replace all deletes ' + r.others_removed + ' custom rule' + (r.others_removed !== 1 ? 's' : '') + ' you made in Cloudflare.</li>';
+			if (r.order_fix) html += '<li><strong>Order</strong> The plugin’s rules move back above your other custom rules, so Rule 1 runs first.</li>';
+			html += '</ul></div>';
+		});
+		if (errors.length) {
+			html += '<div class="cfwaf-preview__zone">' + errors.map(function (r) {
+				return '<div class="cfwaf-result-item fail">' + window.wpwafIcon('x') + ' <strong>' + escHtml(zoneName(r.zone_id)) + '</strong>: ' + escHtml(r.message) + '</div>';
+			}).join('') + '</div>';
+		}
+		if (same.length) {
+			html += '<p class="cfwaf-preview__same">' + window.wpwafIcon('circle-check') + ' No change on ' + same.length + ' site' + (same.length !== 1 ? 's' : '') + ': ' + escHtml(same.map(function (r) { return zoneName(r.zone_id); }).join(', ')) + '.</p>';
+		}
+		el.innerHTML = html;
+		el.hidden    = false;
+		on(qs('#cfwaf-preview-close'), 'click', hidePreview);
+		el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+	}
+
+	// ── Undo ──────────────────────────────────────────────────────────────────
+
+	function undoBar(ids, what) {
+		return '<div class="cfwaf-undo-bar"><span>Need to roll back?</span> <button type="button" class="cfwaf-btn cfwaf-btn-sm cfwaf-undo-btn" data-ids="' + escHtml(ids.join(',')) + '" data-what="' + escHtml(what) + '">' +
+			window.wpwafIcon('undo') + ' Undo this ' + escHtml(what) + '</button></div>';
+	}
+
+	/** Undoes the last deploy on zones, in batches. done(results) gets zone ID => result. */
+	function runUndo(ids, force, done) {
+		const batches = batchesOf(ids);
+		const results = {};
+		(function next() {
+			if (!batches.length) { done(results); return; }
+			const batch = batches.shift();
+			ajax('wpwaf_undo_deploy', { zone_ids: batch, force: force ? '1' : '0', zone_names: JSON.stringify(namesFor(batch)) }, function (res) {
+				if (res.success) {
+					Object.assign(results, res.data.results || {});
+				} else {
+					batch.forEach(function (zid) { results[zid] = { success: false, message: (res.data && res.data.message) || 'Undo failed.' }; });
+				}
+				next();
+			});
+		})();
+	}
+
+	delegate(document, 'click', '.cfwaf-undo-btn', function (e, btn) {
+		const ids  = (btn.dataset.ids || '').split(',').filter(Boolean);
+		const what = btn.dataset.what || 'deploy';
+		if (!ids.length) return;
+		if (!window.confirm('Undo this ' + what + ' on ' + ids.length + ' site' + (ids.length !== 1 ? 's' : '') + '? Their rules go back to what they were before it.')) return;
+		const target = btn.closest('.cfwaf-undo-bar') || btn.parentNode;
+		btn.disabled = true;
+		target.innerHTML = '<span role="status">Undoing…</span>';
+		runUndo(ids, false, function (results) {
+			const changed = Object.keys(results).filter(function (zid) { return results[zid].code === 'changed'; });
+			const finish  = function () {
+				const ok = Object.keys(results).filter(function (zid) { return results[zid].success; });
+				target.outerHTML = '<div class="cfwaf-undo-results">' + resultItems(results) + '</div>';
+				if (ok.length) toast('Undone on ' + ok.length + ' site' + (ok.length !== 1 ? 's' : ''));
+				if (ok.length < Object.keys(results).length) toast('Some sites were not undone. See the results.', 'error');
+				historyLoaded = false;
+				if (qs('#cfwaf-tab-history.active')) loadHistory();
+				recheck(ok);
+			};
+			if (changed.length && window.confirm(changed.length + ' site' + (changed.length !== 1 ? 's' : '') + ' changed after this ' + what + ' (in Cloudflare or from another site), so ' + (changed.length !== 1 ? 'they were' : 'it was') + ' not undone. Undo anyway and replace that change too?')) {
+				runUndo(changed, true, function (forced) { Object.assign(results, forced); finish(); });
+				return;
+			}
+			finish();
+		});
+	});
+
+	// ── Rule check: which sites need a deploy ──────────────────────────────────
+	// Compares each zone's rules with what every Rule Profile builds now
+	// (WPWAF_Rule_Check), in batches, and marks each zone in the grid. With
+	// "All accounts" it also checks the zones of every other connected account.
+
+	const checkResults = {};
+	let checkRunning   = false;
+	let checkStale     = false;
+	let checkFromDaily = '';
+	const historyNames = {};
+	let historyLoaded  = false;
+	const RC = {
+		current:  { label: 'Up to date',      icon: 'circle-check', order: 4 },
+		outdated: { label: 'Out of date',     icon: 'alert',        order: 1 },
+		changed:  { label: 'Changed',         icon: 'alert',        order: 0 },
+		none:     { label: 'No rules',        icon: 'info',         order: 3 },
+		error:    { label: 'Could not check', icon: 'x',            order: 2 },
+	};
+
+	// Results of the last daily check, until "Check sites" runs.
+	if (WAF.last_check && WAF.last_check.time) {
+		Object.keys(WAF.last_check.results || {}).forEach(function (zid) { checkResults[zid] = WAF.last_check.results[zid]; });
+		checkFromDaily = WAF.last_check.when || fmtTime(WAF.last_check.time);
+	}
+
+	function checkScope() {
+		const s = qs('#cfwaf-check-scope');
+		return s ? s.value : 'account';
+	}
+
+	function inGrid(zid) {
+		return zones.some(function (z) { return z.id === zid; });
+	}
+
+	function isOtherAccount(r) {
+		return r.account && r.account !== WAF.active_id;
+	}
+
+	/** Zones whose results show: this account's, or every account's. */
+	function visibleChecks() {
+		return Object.keys(checkResults).filter(function (zid) {
+			return checkScope() === 'all' || inGrid(zid);
+		});
+	}
+
+	function rcPill(r) {
+		const meta = RC[r.status] || RC.error;
+		const text = meta.label + (r.profile && (r.status === 'current' || r.status === 'outdated' || r.status === 'changed') ? ' · ' + r.profile : '');
+		return '<span class="cfwaf-rc-pill cfwaf-rc--' + escHtml(r.status) + '" title="' + escHtml(r.message) + '">' + window.wpwafIcon(meta.icon) + '<span>' + escHtml(text) + '</span></span>';
+	}
+
+	function paintZoneCheck(zid) {
+		const cb = qsa('.cfwaf-zone-check').find(function (c) { return c.value === zid; });
+		if (!cb || !cb.nextElementSibling) return;
+		let slot = cb.nextElementSibling.querySelector('.cfwaf-zone-check-state');
+		if (!slot) {
+			slot = document.createElement('div');
+			slot.className = 'cfwaf-zone-check-state';
+			cb.nextElementSibling.appendChild(slot);
+		}
+		slot.innerHTML = checkResults[zid] ? rcPill(checkResults[zid]) : '';
+	}
+
+	function needsDeploy(r) {
+		return r.status === 'outdated' || r.status === 'changed';
+	}
+
+	function activeProfileName() {
+		const p = (WAF.profiles || []).find(function (x) { return x.id === activeProfileId; });
+		return p ? p.name : 'Default';
+	}
+
+	function fmtTime(ts) {
+		return new Date(ts * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+	}
+
+	function renderCheckSummary() {
+		const statusEl = qs('#cfwaf-check-status');
+		const listEl   = qs('#cfwaf-check-list');
+		const selBtn   = qs('#cfwaf-select-outdated');
+		const updBtn   = qs('#cfwaf-update-sites');
+		const ids      = visibleChecks();
+		if (!statusEl || !listEl || !selBtn || !updBtn || checkRunning) return;
+		if (!ids.length) {
+			listEl.hidden = true;
+			selBtn.hidden = true;
+			updBtn.hidden = true;
+			return;
+		}
+
+		const counts = { current: 0, outdated: 0, changed: 0, none: 0, error: 0 };
+		ids.forEach(function (zid) { counts[checkResults[zid].status] = (counts[checkResults[zid].status] || 0) + 1; });
+		const parts = [];
+		if (counts.outdated) parts.push(counts.outdated + ' out of date');
+		if (counts.changed)  parts.push(counts.changed + ' changed');
+		if (counts.current)  parts.push(counts.current + ' up to date');
+		if (counts.none)     parts.push(counts.none + ' without the plugin’s rules');
+		if (counts.error)    parts.push(counts.error + ' could not be checked');
+		statusEl.textContent = (checkStale ? 'A Rule Profile changed after this check. Check again. ' : '') +
+			(checkFromDaily ? 'Daily check, ' + checkFromDaily + ': ' : 'Checked ') +
+			ids.length + ' site' + (ids.length !== 1 ? 's' : '') + ': ' + parts.join(', ') + '.';
+
+		// Sites that need attention, worst first.
+		const rows = ids.filter(function (zid) { return checkResults[zid].status !== 'current'; })
+			.sort(function (a, b) {
+				return ((RC[checkResults[a].status] || RC.error).order - (RC[checkResults[b].status] || RC.error).order) || zoneName(a).localeCompare(zoneName(b));
+			});
+		listEl.hidden    = rows.length === 0;
+		listEl.innerHTML = rows.map(function (zid) {
+			const r      = checkResults[zid];
+			const acct   = isOtherAccount(r) && r.account_label ? ' <span class="cfwaf-rc-acct">' + escHtml(r.account_label) + '</span>' : '';
+			const differ = r.rules && r.rules.length ? ' Different from ' + escHtml(r.profile || 'the profile') + ': ' + escHtml(r.rules.join(', ')) + '.' : '';
+			return '<div class="cfwaf-rc-row"><strong>' + escHtml(zoneName(zid)) + acct + '</strong>' + rcPill(r) +
+				'<span class="cfwaf-rc-msg">' + escHtml(r.message) + differ + '</span></div>';
+		}).join('');
+
+		// Deploy uses the Rule Profile on this screen and this account, so offer the sites that need it.
+		const want = ids.filter(function (zid) { return inGrid(zid) && needsDeploy(checkResults[zid]) && checkResults[zid].profile_id === activeProfileId; });
+		selBtn.hidden      = false;
+		selBtn.disabled    = want.length === 0;
+		selBtn.dataset.ids = want.join(',');
+		selBtn.textContent = want.length
+			? 'Select ' + want.length + ' site' + (want.length !== 1 ? 's' : '') + ' that need ' + activeProfileName()
+			: 'No sites need ' + activeProfileName();
+
+		// Every site that needs a deploy and whose Rule Profile is known, each with its own.
+		const upd = updatable();
+		updBtn.hidden   = false;
+		updBtn.disabled = upd.length === 0;
+		updBtn.title    = 'Deploy each site with its own Rule Profile';
+		updBtn.textContent = upd.length ? 'Update ' + upd.length + ' site' + (upd.length !== 1 ? 's' : '') : 'No sites to update';
+	}
+
+	function updatable() {
+		return visibleChecks().filter(function (zid) {
+			const r = checkResults[zid];
+			return needsDeploy(r) && r.profile_known && r.profile_id;
+		});
+	}
+
+	/** Checks zones: items are {id, account, account_label, name}; account '' is the active one. */
+	function runCheck(items) {
+		if (checkRunning || !items.length) return;
+		const btn      = qs('#cfwaf-check-sites');
+		const statusEl = qs('#cfwaf-check-status');
+		const groups   = [];
+		items.forEach(function (it) {
+			const last = groups[groups.length - 1];
+			if (last && last.account === (it.account || '') && last.items.length < (parseInt(WAF.check_batch, 10) || 10)) {
+				last.items.push(it);
+			} else {
+				groups.push({ account: it.account || '', items: [it] });
+			}
+		});
+		checkRunning   = true;
+		checkFromDaily = '';
+		if (btn) btn.disabled = true;
+		let done = 0;
+		(function next() {
+			if (!groups.length) {
+				checkRunning = false;
+				checkStale   = false;
+				if (btn) btn.disabled = false;
+				renderCheckSummary();
+				return;
+			}
+			const g = groups.shift();
+			if (statusEl) statusEl.textContent = 'Checking ' + (done + 1) + '–' + (done + g.items.length) + ' of ' + items.length + ' sites…';
+			const ids = g.items.map(function (it) { return it.id; });
+			ajax('wpwaf_check_rules', { zone_ids: ids, account: g.account }, function (res) {
+				const list = (res.success && res.data && res.data.results) || [];
+				g.items.forEach(function (it) {
+					const r = list.find(function (x) { return x.zone_id === it.id; }) ||
+						{ zone_id: it.id, status: 'error', message: (res.data && res.data.message) || 'The check failed.', rules: [] };
+					r.account       = it.account || WAF.active_id;
+					r.account_label = it.account_label || '';
+					r.name          = it.name || zoneName(it.id);
+					checkResults[it.id] = r;
+					paintZoneCheck(it.id);
+				});
+				done += g.items.length;
+				next();
+			});
+		})();
+	}
+
+	/** Checks zones again after a deploy, update or undo, if they were checked. */
+	function recheck(ids) {
+		const items = ids.filter(function (zid) { return checkResults[zid]; }).map(function (zid) {
+			const r = checkResults[zid];
+			return { id: zid, account: r.account || '', account_label: r.account_label || '', name: r.name || '' };
+		});
+		if (items.length) runCheck(items);
+	}
+
+	on(qs('#cfwaf-check-sites'), 'click', function () {
+		if (checkScope() !== 'all') {
+			runCheck(zones.map(function (z) { return { id: z.id, account: WAF.active_id, account_label: '', name: z.name }; }));
+			return;
+		}
+		const statusEl = qs('#cfwaf-check-status');
+		const btn      = this;
+		btn.disabled   = true;
+		if (statusEl) statusEl.textContent = 'Listing the zones of every account…';
+		ajax('wpwaf_check_accounts', {}, function (res) {
+			btn.disabled = false;
+			if (!res.success) {
+				if (statusEl) statusEl.textContent = (res.data && res.data.message) || 'Could not list the accounts.';
+				return;
+			}
+			const items = [];
+			const failed = [];
+			(res.data.accounts || []).forEach(function (a) {
+				if (a.message) { failed.push(a.label + ': ' + a.message); return; }
+				a.zones.forEach(function (z) { items.push({ id: z.id, account: a.id, account_label: a.label, name: z.name }); });
+			});
+			if (failed.length) toast('Not checked: ' + failed.join('; '), 'error');
+			runCheck(items);
+		});
+	});
+
+	on(qs('#cfwaf-check-scope'), 'change', renderCheckSummary);
+
+	on(qs('#cfwaf-select-outdated'), 'click', function () {
+		const want = new Set((this.dataset.ids || '').split(',').filter(Boolean));
+		if (!want.size) return;
+		applyDomainProfile(Array.from(want));
+		toast(want.size + ' site' + (want.size !== 1 ? 's' : '') + ' selected');
+	});
+
+	// ── Update sites: each with its own Rule Profile ───────────────────────────
+
+	on(qs('#cfwaf-update-sites'), 'click', function () {
+		const el = qs('#cfwaf-update-confirm');
+		if (!el) return;
+		const ids     = updatable();
+		const groups  = {};
+		const changed = [];
+		ids.forEach(function (zid) {
+			const r   = checkResults[zid];
+			const key = r.profile || r.profile_id;
+			(groups[key] = groups[key] || []).push(zid);
+			if (r.status === 'changed') changed.push(zid);
+		});
+		const unknown = visibleChecks().filter(function (zid) { return needsDeploy(checkResults[zid]) && !checkResults[zid].profile_known; });
+		const label   = function (zid) {
+			const r = checkResults[zid];
+			return zoneName(zid) + (isOtherAccount(r) && r.account_label ? ' (' + r.account_label + ')' : '');
+		};
+		let html = '<p><strong>Deploy each site below with its own saved Rule Profile.</strong> Other custom rules on the sites are kept, and you can undo the update afterwards.</p><ul class="cfwaf-update__groups">';
+		Object.keys(groups).sort().forEach(function (name) {
+			html += '<li><strong>' + escHtml(name) + '</strong> (' + groups[name].length + '): ' + escHtml(groups[name].map(label).join(', ')) + '</li>';
+		});
+		html += '</ul>';
+		if (changed.length) html += '<p class="cfwaf-update__warn">' + window.wpwafIcon('alert') + ' Edited after the last deploy, so updating replaces those edits: ' + escHtml(changed.map(label).join(', ')) + '.</p>';
+		if (unknown.length) html += '<p class="cfwaf-hint">Not included, because no deploy from this site is recorded and their Rule Profile is unknown: ' + escHtml(unknown.map(label).join(', ')) + '. Select them in the grid and deploy them with the profile you want.</p>';
+		html += '<div class="cfwaf-update__actions"><button type="button" class="cfwaf-btn cfwaf-btn-deploy" id="cfwaf-update-go">Update ' + ids.length + ' site' + (ids.length !== 1 ? 's' : '') + '</button> <button type="button" class="cfwaf-btn" id="cfwaf-update-cancel">Cancel</button></div>';
+		el.innerHTML = html;
+		el.hidden    = false;
+		on(qs('#cfwaf-update-cancel'), 'click', function () { el.hidden = true; el.innerHTML = ''; });
+		on(qs('#cfwaf-update-go'), 'click', function () { runUpdate(ids, el); });
+	});
+
+	function runUpdate(ids, el) {
+		const run     = Date.now().toString(36);
+		const groups  = [];
+		const size    = parseInt(WAF.check_batch, 10) || 10;
+		ids.forEach(function (zid) {
+			const acct = checkResults[zid].account || WAF.active_id;
+			const last = groups[groups.length - 1];
+			if (last && last.account === acct && last.ids.length < size) last.ids.push(zid);
+			else groups.push({ account: acct, ids: [zid] });
+		});
+		const results = {};
+		let done = 0;
+		el.innerHTML = '<p role="status" id="cfwaf-update-progress">Updating…</p>';
+		(function next() {
+			if (!groups.length) {
+				const ok = Object.keys(results).filter(function (zid) { return results[zid].success; });
+				el.innerHTML = '<div class="cfwaf-update__done"><strong>Update finished: ' + ok.length + ' of ' + ids.length + ' site' + (ids.length !== 1 ? 's' : '') + ' updated.</strong></div>' +
+					resultItems(results) + (ok.length ? undoBar(ok, 'update') : '') +
+					'<div class="cfwaf-update__actions"><button type="button" class="cfwaf-btn cfwaf-btn-sm" id="cfwaf-update-close">Close</button></div>';
+				on(qs('#cfwaf-update-close'), 'click', function () { el.hidden = true; el.innerHTML = ''; });
+				if (ok.length) toast('Updated ' + ok.length + ' site' + (ok.length !== 1 ? 's' : ''));
+				if (ok.length < ids.length) toast((ids.length - ok.length) + ' site(s) failed. See the results.', 'error');
+				historyLoaded = false;
+				recheck(ok);
+				return;
+			}
+			const g = groups.shift();
+			const p = qs('#cfwaf-update-progress');
+			if (p) p.textContent = 'Updating ' + (done + 1) + '–' + (done + g.ids.length) + ' of ' + ids.length + ' sites…';
+			const items = g.ids.map(function (zid) { return { zone_id: zid, profile_id: checkResults[zid].profile_id }; });
+			ajax('wpwaf_update_sites', { items: JSON.stringify(items), account: g.account === WAF.active_id ? '' : g.account, run: run, zone_names: JSON.stringify(namesFor(g.ids)) }, function (res) {
+				if (res.success) {
+					Object.assign(results, res.data.results || {});
+				} else {
+					g.ids.forEach(function (zid) { results[zid] = { success: false, message: (res.data && res.data.message) || 'Update failed.' }; });
+				}
+				done += g.ids.length;
+				next();
+			});
+		})();
+	}
+
+	// Keep the marks when the zone grid is drawn again, and show the last check.
+	const _renderZonesBeforeCheck = renderZones;
+	renderZones = function (list) {
+		_renderZonesBeforeCheck(list);
+		Object.keys(checkResults).forEach(paintZoneCheck);
+		renderCheckSummary();
+	};
+
+	// ── Deploy history ────────────────────────────────────────────────────────
+
+	const ACTIONS = { deploy: 'Deploy', update: 'Update sites', undo: 'Undo' };
+
+	function loadHistory() {
+		const el = qs('#cfwaf-history-list');
+		if (!el) return;
+		el.innerHTML = '<p class="cfwaf-hint" role="status">Loading…</p>';
+		ajax('wpwaf_deploy_history', {}, function (res) {
+			if (!res.success) {
+				el.innerHTML = '<p class="cfwaf-notice cfwaf-notice-error">' + escHtml((res.data && res.data.message) || 'Could not load the history.') + '</p>';
+				return;
+			}
+			historyLoaded = true;
+			const events = res.data.events || [];
+			if (!events.length) {
+				el.innerHTML = '<p class="cfwaf-hint">No deploys from this site yet.</p>';
+				return;
+			}
+			el.innerHTML = events.map(function (e) {
+				e.zones.forEach(function (z) { if (z.name) historyNames[z.zone_id] = z.name; });
+				const failed   = e.zones.filter(function (z) { return !z.ok; }).length;
+				const undoIds  = e.zones.filter(function (z) { return z.can_undo; }).map(function (z) { return z.zone_id; });
+				const profiles = Array.from(new Set(e.zones.map(function (z) { return z.profile_name; }).filter(Boolean)));
+				const meta     = [e.when || fmtTime(e.time), 'by ' + (e.user_name || 'unknown')];
+				if (e.account_label) meta.push(e.account_label);
+				if (profiles.length) meta.push(profiles.join(', '));
+				if (e.replace_all) meta.push('Replace all');
+				let html = '<div class="cfwaf-hist"><div class="cfwaf-hist__head"><div class="cfwaf-hist__what">' +
+					'<span class="cfwaf-hist__action cfwaf-hist__action--' + escHtml(e.action) + '">' + escHtml(ACTIONS[e.action] || e.action) + '</span> ' +
+					'<strong>' + e.zones.length + ' site' + (e.zones.length !== 1 ? 's' : '') + '</strong>' + (failed ? ' <span class="cfwaf-hist__failed">' + failed + ' failed</span>' : '') +
+					'<div class="cfwaf-hist__meta">' + escHtml(meta.join(' · ')) + '</div></div>';
+				if (undoIds.length) {
+					html += '<button type="button" class="cfwaf-btn cfwaf-btn-sm cfwaf-undo-btn" data-ids="' + escHtml(undoIds.join(',')) + '" data-what="' + (e.action === 'update' ? 'update' : 'deploy') + '">' +
+						window.wpwafIcon('undo') + ' Undo' + (undoIds.length < e.zones.length ? ' on ' + undoIds.length : '') + '</button>';
+				}
+				html += '</div><details class="cfwaf-hist__sites"><summary>Show sites</summary><ul>';
+				e.zones.forEach(function (z) {
+					html += '<li class="' + (z.ok ? 'ok' : 'fail') + '">' + window.wpwafIcon(z.ok ? 'check' : 'x') + ' <strong>' + escHtml(z.name || z.zone_id) + '</strong>' +
+						(z.profile_name ? ' (' + escHtml(z.profile_name) + ')' : '') + ': ' + escHtml(z.message) +
+						(z.undone ? ' <span class="cfwaf-hist__undone">Undone ' + escHtml(z.undone_text || fmtTime(z.undone)) + '</span>' : '') + '</li>';
+				});
+				return html + '</ul></details></div>';
+			}).join('');
+		});
+	}
+
+	delegate(document, 'click', '.cfwaf-tab[data-tab="history"]', function () {
+		if (!historyLoaded) loadHistory();
+	});
+	on(qs('#cfwaf-history-refresh'), 'click', loadHistory);
 
 	// ── Save / Reset settings ──────────────────────────────────────────────────
 	// ── Profile management ────────────────────────────────────────────────────
@@ -680,6 +1200,7 @@
 		const active   = profiles.find(function (p) { return p.id === activeProfileId; });
 		const name     = active ? active.name : 'Default';
 		btn.innerHTML  = '<span class="dashicons dashicons-saved"></span> Save: ' + name;
+		renderCheckSummary(); // its select button names the active profile
 	}
 
 	on(qs('#cfwaf-profile-select'), 'change', function () {
@@ -759,6 +1280,7 @@
 				const profile = (WAF.profiles || []).find(function (p) { return p.id === activeProfileId; });
 				if (profile) profile.notes = notes;
 			}
+			if (res.success && Object.keys(checkResults).length) { checkStale = true; renderCheckSummary(); }
 			res.success ? toast('Settings saved!') : toast('Save failed', 'error');
 		});
 	});

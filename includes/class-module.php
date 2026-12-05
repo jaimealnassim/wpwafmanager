@@ -30,9 +30,32 @@ abstract class WPWAF_Module {
 		return WPWAF_Accounts::api();
 	}
 
+	/**
+	 * Unslashed request value, or null when it was not sent. Input is read only
+	 * after guard() has verified the nonce: check_ajax_referer() fires the
+	 * 'check_ajax_referer' action, and without it nothing is read. Callers
+	 * sanitize the value for its type.
+	 *
+	 * @return mixed
+	 */
+	protected static function input( string $key ) {
+		if ( ! did_action( 'check_ajax_referer' ) ) {
+			wp_send_json_error( [ 'message' => 'Security check failed.' ], 403 );
+		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Nonce enforced above; each caller sanitizes.
+		return isset( $_POST[ $key ] ) ? wp_unslash( $_POST[ $key ] ) : null;
+	}
+
+	/** True when the request has a non-empty value for $key. */
+	protected static function has_post( string $key ): bool {
+		$v = static::input( $key );
+		return is_scalar( $v ) && (string) $v !== '';
+	}
+
 	/** Sanitised string from $_POST. */
 	protected static function post( string $key, string $default = '' ): string {
-		return isset( $_POST[ $key ] ) ? sanitize_text_field( wp_unslash( (string) $_POST[ $key ] ) ) : $default;
+		$v = static::input( $key );
+		return is_scalar( $v ) ? sanitize_text_field( (string) $v ) : $default;
 	}
 
 	/** Cloudflare zone or account ID from $_POST: 32 lowercase hex characters. */
@@ -46,13 +69,14 @@ abstract class WPWAF_Module {
 
 	/** Boolean from $_POST ('1', 'true', 'on', 'yes'). */
 	protected static function post_bool( string $key ): bool {
-		return filter_var( $_POST[ $key ] ?? false, FILTER_VALIDATE_BOOLEAN );
+		$v = static::input( $key );
+		return is_scalar( $v ) && filter_var( sanitize_text_field( (string) $v ), FILTER_VALIDATE_BOOLEAN );
 	}
 
-	/** JSON-decoded array from $_POST (for structured payloads). */
+	/** JSON-decoded array from $_POST (for structured payloads; callers validate each field). */
 	protected static function post_json( string $key ): array {
-		$raw = isset( $_POST[ $key ] ) ? wp_unslash( (string) $_POST[ $key ] ) : '';
-		$val = json_decode( $raw, true );
+		$v   = static::input( $key );
+		$val = is_string( $v ) ? json_decode( $v, true ) : null;
 		return is_array( $val ) ? $val : [];
 	}
 
