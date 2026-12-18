@@ -4,7 +4,7 @@ Tags: waf, firewall, cloudflare, security, turnstile
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.0.28
+Stable tag: 1.0.29
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -271,11 +271,24 @@ The free version on GitHub is fully featured. Pro at [wpwafmanager.com](https://
 
 Zone Status starts with no zones selected and auto-sync off. This prevents surprise API calls to Cloudflare on first activation. Pick your zones under Zones to Sync on the Zone Status page, then click Sync Now, or turn on auto-sync in Settings when ready.
 
+== External services ==
+
+This plugin connects to Cloudflare's API, with the credentials you enter, to read and change your Cloudflare settings. It also uses the services below.
+
+= OttoKit (newsletter sign-up) =
+
+Once, after you install or update the plugin, administrators see an optional invitation to join the WP WAF Manager newsletter. Nothing is sent unless you type an email address and click Subscribe. When you do, the plugin sends that email address, your site address, the plugin and WordPress versions, your site language and the time of sign-up to an OttoKit webhook (webhook.ottokit.com), which adds you to the newsletter and sends a confirmation email. If you close the invitation, nothing is sent and it is not shown again.
+
+OttoKit is provided by Brainstorm Force US LLC: [OttoKit Privacy Policy](https://ottokit.com/privacy-policy/). How we handle newsletter data: [wpwafmanager.com Privacy Policy](https://www.wpwafmanager.com/privacy-policy/).
+
 == Changelog ==
 
 Full changelog at https://www.wpwafmanager.com/changelog/
 
 == Upgrade Notice ==
+
+= 1.0.29 =
+Adds an optional newsletter sign-up. It is shown once, nothing is sent unless you subscribe, and nothing to redeploy.
 
 = 1.0.28 =
 Check sites finds the sites with out-of-date WAF rules in every connected account and updates each with its own Rule Profile. Also adds a deploy preview, undo, a deploy history and an optional daily check with email. Nothing to redeploy for the update itself.

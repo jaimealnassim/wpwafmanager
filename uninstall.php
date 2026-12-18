@@ -70,6 +70,8 @@ function wpwaf_uninstall_site(): void {
 		'wpwaf_rule_check_run',
 		'wpwaf_zone_flares',
 		'wpwaf_allowed_user_ids',
+		// One-time newsletter invitation (answered or not).
+		'wpwaf_newsletter_prompt',
 		// SSL & Insights scan results.
 		'wpwaf_si_scan_cache',
 		// Client Reports.

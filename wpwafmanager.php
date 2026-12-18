@@ -3,7 +3,7 @@
  * Plugin Name:       WP WAF Manager
  * Plugin URI:        https://wpwafmanager.com
  * Description:       Manage Cloudflare from WordPress: WAF rules, DNS, bots, SSL, cache, alerts, Turnstile, Page Rules migration, IP rules and email routing across every client zone.
- * Version:           1.0.28
+ * Version:           1.0.29
  * Requires at least: 6.0
  * Requires PHP:      8.0
  * Author:            WP WAF Manager
@@ -40,7 +40,7 @@ if ( defined( 'WPWAF_VERSION' ) ) {
 	return;
 }
 
-define( 'WPWAF_VERSION', '1.0.28' );
+define( 'WPWAF_VERSION', '1.0.29' );
 define( 'WPWAF_DIR',     plugin_dir_path( __FILE__ ) );
 define( 'WPWAF_URL',     plugin_dir_url( __FILE__ ) );
 
@@ -98,6 +98,7 @@ require_once WPWAF_DIR . 'includes/class-zone-status.php';
 require_once WPWAF_DIR . 'includes/class-admin.php';
 require_once WPWAF_DIR . 'includes/class-ajax.php';
 require_once WPWAF_DIR . 'includes/class-update-notifier.php';
+require_once WPWAF_DIR . 'includes/class-newsletter.php';
 require_once WPWAF_DIR . 'includes/class-abilities.php';
 
 // ── Admin bar quick-purge & first-run notice ──────────────────────────────────
@@ -200,6 +201,8 @@ add_action( 'plugins_loaded', static function (): void {
 	WPWAF_Ajax::init();
 	WPWAF_Zone_Status::init();
 	WPWAF_Update_Notifier::init();
+	// One-time newsletter invitation (asks once, double opt-in).
+	WPWAF_Newsletter::init();
 	WPWAF_Module::register_shared();
 	WPWAF_Bots::init();
 	WPWAF_SSL_Insights::init();

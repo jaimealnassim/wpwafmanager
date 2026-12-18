@@ -1,0 +1,131 @@
+/* WP WAF Manager: one-time newsletter invitation (Dashboard and plugin screens). */
+.notice.wpwaf-nl {
+	position: relative;
+	display: flex;
+	gap: 18px;
+	align-items: flex-start;
+	margin: 16px 20px 16px 2px;
+	padding: 22px 52px 20px 22px;
+	background: #fff;
+	border: 1px solid #e5e7eb;
+	border-left: 4px solid #ff6a00;
+	border-radius: 10px;
+	box-shadow: 0 6px 20px rgba(17, 17, 17, .06);
+	max-width: 880px;
+}
+.wpwaf-nl__icon {
+	flex: 0 0 44px;
+	width: 44px;
+	height: 44px;
+	display: grid;
+	place-items: center;
+	border-radius: 12px;
+	background: #fff1e6;
+	color: #ff6a00;
+	font-size: 22px;
+}
+.wpwaf-nl__body { flex: 1 1 auto; min-width: 0; }
+.notice.wpwaf-nl .wpwaf-nl__eyebrow {
+	margin: 0 0 4px !important;
+	padding: 0 !important;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: .08em;
+	text-transform: uppercase;
+	color: #c2410c;
+}
+.notice.wpwaf-nl .wpwaf-nl__title {
+	margin: 0 0 6px !important;
+	padding: 0 !important;
+	font-size: 17px;
+	font-weight: 700;
+	line-height: 1.3;
+	color: #111;
+}
+.notice.wpwaf-nl .wpwaf-nl__text {
+	margin: 0 0 14px !important;
+	padding: 0 !important;
+	font-size: 14px;
+	line-height: 1.55;
+	color: #3f3f46;
+	max-width: 62ch;
+}
+.wpwaf-nl__form {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+	max-width: 520px;
+}
+.wpwaf-nl__input[type="email"] {
+	width: 100%;
+	min-height: 42px;
+	margin: 0;
+	padding: 0 12px;
+	font-size: 14px;
+	border: 1px solid #c3c4c7;
+	border-radius: 8px;
+	box-shadow: none;
+}
+.wpwaf-nl__input[type="email"]:focus {
+	border-color: #ff6a00;
+	box-shadow: 0 0 0 2px rgba(255, 106, 0, .25);
+	outline: none;
+}
+.wpwaf-nl__btn {
+	width: 100%;
+	min-height: 42px;
+	padding: 0 16px;
+	border: 0;
+	border-radius: 8px;
+	background: #ff6a00;
+	color: #111;
+	font-size: 14px;
+	font-weight: 700;
+	cursor: pointer;
+}
+.wpwaf-nl__btn:hover { background: #ff8a33; }
+.wpwaf-nl__btn:focus-visible { outline: 2px solid #111; outline-offset: 2px; }
+.wpwaf-nl__btn[disabled] { opacity: .7; cursor: default; }
+.notice.wpwaf-nl .wpwaf-nl__msg {
+	margin: 10px 0 0 !important;
+	padding: 0 !important;
+	font-size: 14px;
+	line-height: 1.5;
+	color: #3f3f46;
+}
+.wpwaf-nl__msg:empty { display: none; }
+.notice.wpwaf-nl .wpwaf-nl__msg.is-error { color: #b32d2e; }
+.notice.wpwaf-nl .wpwaf-nl__msg.is-done { color: #0a6b3a; font-weight: 600; }
+.notice.wpwaf-nl .wpwaf-nl__note {
+	margin: 12px 0 0 !important;
+	padding: 0 !important;
+	font-size: 12px;
+	line-height: 1.55;
+	color: #646970;
+	max-width: 72ch;
+}
+.notice.wpwaf-nl .wpwaf-nl__note a { color: #c2410c; }
+.wpwaf-nl__close {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+	display: grid;
+	place-items: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: 8px;
+	background: none;
+	color: #646970;
+	font-size: 18px;
+	cursor: pointer;
+}
+.wpwaf-nl__close:hover { background: #f0f0f1; color: #111; }
+.wpwaf-nl__close:focus-visible { outline: 2px solid #ff6a00; outline-offset: 1px; }
+.wpwaf-nl.is-done .wpwaf-nl__form { display: none; }
+
+@media (max-width: 600px) {
+	.notice.wpwaf-nl { flex-direction: column; gap: 12px; margin-right: 10px; padding: 18px 48px 18px 16px; }
+	.wpwaf-nl__form { grid-template-columns: 1fr; }
+}
