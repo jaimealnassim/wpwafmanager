@@ -33,11 +33,9 @@ final class WPWAF_Abilities {
 	public const MCP_NAMESPACE = 'wpwafmanager';
 	public const MCP_ROUTE     = 'mcp';
 
-	public static function init(): void {
-		add_action( 'wp_abilities_api_categories_init', [ __CLASS__, 'register_category' ] );
-		add_action( 'wp_abilities_api_init', [ __CLASS__, 'register_abilities' ] );
-		add_action( 'mcp_adapter_init', [ __CLASS__, 'register_mcp_server' ] );
-	}
+	// The three hooks (wp_abilities_api_categories_init, wp_abilities_api_init and
+	// mcp_adapter_init) are registered in wpwafmanager.php, so this class only
+	// loads when the Abilities API or the MCP Adapter starts.
 
 	/**
 	 * With the MCP Adapter plugin active, adds a "WP WAF Manager" MCP server at

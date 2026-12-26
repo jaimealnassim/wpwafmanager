@@ -183,14 +183,20 @@ final class WPWAF_Upgrade_Safety {
 		);
 	}
 
-	/** @return array<string,string> Plugin file => version for every other installed copy. */
+	/**
+	 * Plugin file => version for every other installed copy. Looks only at
+	 * folders that hold this plugin's main file, instead of reading the header
+	 * of every installed plugin (get_plugins()) on each screen.
+	 *
+	 * @return array<string,string>
+	 */
 	private static function other_copies(): array {
-		if ( ! function_exists( 'get_plugins' ) ) {
-			require_once ABSPATH . 'wp-admin/includes/plugin.php';
-		}
-		$out = [];
-		foreach ( get_plugins() as $file => $data ) {
+		$out   = [];
+		$files = glob( WP_PLUGIN_DIR . '/*/' . self::MAIN_FILE );
+		foreach ( is_array( $files ) ? $files : [] as $path ) {
+			$file = basename( dirname( $path ) ) . '/' . self::MAIN_FILE;
 			if ( $file === self::$basename ) continue;
+			$data = get_file_data( $path, [ 'Name' => 'Plugin Name', 'Version' => 'Version' ] );
 			if ( ( $data['Name'] ?? '' ) !== self::PLUGIN_NAME ) continue;
 			$out[ $file ] = (string) ( $data['Version'] ?? '' );
 		}

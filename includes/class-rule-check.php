@@ -94,8 +94,12 @@ class WPWAF_Rule_Check {
 		$builds = self::builds();
 		$log    = self::log();
 		$out    = [];
+		// Read every zone's rules first, ten zones at a time in parallel.
+		$rules  = $api->list_rules_many( $zone_ids );
 		foreach ( $zone_ids as $zone_id ) {
-			$out[] = self::check_zone( $api, (string) $zone_id, $builds, $log[ $zone_id ] ?? null );
+			$zone_id = (string) $zone_id;
+			$res     = $rules[ $zone_id ] ?? [ 'success' => false, 'message' => 'Cloudflare request failed.' ];
+			$out[]   = self::check_zone( $zone_id, $builds, $log[ $zone_id ] ?? null, $res );
 		}
 		return $out;
 	}
@@ -110,7 +114,7 @@ class WPWAF_Rule_Check {
 	 * - none:     the plugin's rules are not on the zone.
 	 * - error:    the rules could not be read.
 	 */
-	private static function check_zone( WPWAF_API $api, string $zone_id, array $builds, ?array $entry ): array {
+	private static function check_zone( string $zone_id, array $builds, ?array $entry, array $res ): array {
 		$base = [
 			'zone_id'       => $zone_id,
 			'status'        => 'error',
@@ -124,7 +128,6 @@ class WPWAF_Rule_Check {
 			'deployed_at' => $entry ? (int) ( $entry['time'] ?? 0 ) : 0,
 		];
 
-		$res = $api->list_rules( $zone_id );
 		if ( empty( $res['success'] ) ) {
 			$base['message'] = 'Could not read the rules: ' . (string) ( $res['message'] ?? 'Cloudflare request failed.' );
 			return $base;

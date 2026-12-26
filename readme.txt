@@ -4,7 +4,7 @@ Tags: waf, firewall, cloudflare, security, turnstile
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.0.29
+Stable tag: 1.0.30
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -286,6 +286,9 @@ OttoKit is provided by Brainstorm Force US LLC: [OttoKit Privacy Policy](https:/
 Full changelog at https://www.wpwafmanager.com/changelog/
 
 == Upgrade Notice ==
+
+= 1.0.30 =
+Performance release. The plugin no longer loads its code or queries the database on visitors' page views, and scheduled syncs and checks send far fewer requests to Cloudflare. Nothing to redeploy.
 
 = 1.0.29 =
 Adds an optional newsletter sign-up. It is shown once, nothing is sent unless you subscribe, and nothing to redeploy.

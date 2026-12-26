@@ -21,17 +21,11 @@ class WPWAF_Rule_Check_Daily {
 	private const RUN  = 'wpwaf_rule_check_run';
 	private const LAST = 'wpwaf_rule_check_last';
 
-	/** Zones checked per WP-Cron event (two Cloudflare requests each). */
+	/** Zones checked per WP-Cron event (two Cloudflare requests each, sent ten zones at a time). */
 	private const PER_RUN = 40;
 
 	/** A run that has not finished after this long is started again. */
 	private const STALE = 3 * HOUR_IN_SECONDS;
-
-	public static function init(): void {
-		add_action( self::HOOK, [ __CLASS__, 'start' ] );
-		add_action( self::CONTINUE_HOOK, [ __CLASS__, 'step' ] );
-		add_action( 'init', [ __CLASS__, 'ensure_cron' ] );
-	}
 
 	/** Schedules the daily event when the setting is on (at 6:00 site time), and removes it when off. */
 	public static function ensure_cron(): void {

@@ -44,20 +44,38 @@ final class WPWAF_Reports extends WPWAF_Module {
 	private const MAX_RECIPS  = 20;
 	private const LOG_SIZE    = 20;
 	private const SENDS_PER_RUN = 5;
+	/** Seconds one WP-Cron event spends sending due reports. */
+	private const RUN_SECONDS   = 25;
+	/** One-off event that carries on when more reports are due than one event sends. */
+	public const CONTINUE_HOOK  = 'wpwaf_reports_continue';
 
 	public static function init(): void {
 		foreach ( [ 'branding_save', 'save', 'delete', 'preview', 'send', 'state' ] as $a ) {
 			add_action( 'wp_ajax_wpwaf_rp_' . $a, [ self::class, 'ajax_' . $a ] );
 		}
-		add_action( self::CRON_HOOK, [ self::class, 'run_due' ] );
-		add_action( 'init', [ self::class, 'ensure_cron' ] );
 		add_action( 'admin_enqueue_scripts', [ self::class, 'enqueue_media' ] );
 	}
 
-	/** Keep the hourly event scheduled. */
-	public static function ensure_cron(): void {
-		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
+	/**
+	 * Keeps the hourly event scheduled only while a client has a monthly
+	 * report, so sites that send none do not wake WP-Cron every hour.
+	 */
+	public static function sync_cron( ?array $reports = null ): void {
+		$scheduled = (bool) wp_next_scheduled( self::CRON_HOOK );
+		if ( $scheduled && null === $reports ) {
+			return; // The event removes itself in run_due() when nothing is left to send.
+		}
+		$needed = false;
+		foreach ( $reports ?? self::all() as $r ) {
+			if ( ( $r['frequency'] ?? 'manual' ) === 'monthly' ) {
+				$needed = true;
+				break;
+			}
+		}
+		if ( $needed && ! $scheduled ) {
 			wp_schedule_event( time() + 300, 'hourly', self::CRON_HOOK );
+		} elseif ( ! $needed && $scheduled ) {
+			wp_clear_scheduled_hook( self::CRON_HOOK );
 		}
 	}
 
@@ -96,6 +114,7 @@ final class WPWAF_Reports extends WPWAF_Module {
 
 	private static function save_all( array $reports ): void {
 		update_option( self::OPT_REPORTS, $reports, false );
+		self::sync_cron( $reports );
 	}
 
 	public static function log(): array {
@@ -245,22 +264,35 @@ final class WPWAF_Reports extends WPWAF_Module {
 
 		$now     = time();
 		$reports = self::all();
+		self::sync_cron( $reports ); // Stops the hourly event when no client has a monthly report.
 		$due     = [];
 		foreach ( $reports as $id => $r ) {
 			if ( ( $r['frequency'] ?? 'manual' ) === 'monthly' && (int) ( $r['next_run'] ?? 0 ) > 0 && (int) $r['next_run'] <= $now ) {
 				$due[] = $id;
 			}
 		}
-		$due = array_slice( $due, 0, self::SENDS_PER_RUN );
+		// A report needs several Cloudflare requests per site, so one WP-Cron
+		// event sends for RUN_SECONDS at most (and SENDS_PER_RUN reports). The
+		// rest stay due and follow a few minutes later in another event.
+		$started = time();
+		$sent    = 0;
 		foreach ( $due as $id ) {
+			if ( $sent >= self::SENDS_PER_RUN || time() - $started >= self::RUN_SECONDS ) {
+				break;
+			}
+			// Move the next run on before sending, so a report is never sent twice.
+			$reports = self::all();
+			if ( ! isset( $reports[ $id ] ) ) {
+				continue;
+			}
 			$reports[ $id ]['next_run'] = self::next_run( $reports[ $id ], $now );
-		}
-		if ( $due ) {
 			self::save_all( $reports );
-		}
-		foreach ( $due as $id ) {
 			// Automatic monthly reports always cover the last calendar month.
 			self::send( $id, '', 'scheduled', [ 'range' => 'month' ] );
+			$sent++;
+		}
+		if ( $sent < count( $due ) && ! wp_next_scheduled( self::CONTINUE_HOOK ) ) {
+			wp_schedule_single_event( time() + 3 * MINUTE_IN_SECONDS, self::CONTINUE_HOOK );
 		}
 		delete_transient( 'wpwaf_reports_lock' );
 	}

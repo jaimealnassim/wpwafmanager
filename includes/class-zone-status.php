@@ -8,13 +8,21 @@ defined( 'ABSPATH' ) || exit;
  */
 class WPWAF_Zone_Status {
 
-	private const OPT_CACHE    = 'wpwaf_zone_status_cache';
-	private const OPT_SETTINGS = 'wpwaf_zone_status_settings';
-	private const CRON_HOOK    = 'wpwaf_zone_status_sync';
+	private const OPT_CACHE     = 'wpwaf_zone_status_cache';
+	private const OPT_SETTINGS  = 'wpwaf_zone_status_settings';
+	/** Zone count and last sync time, so the dashboard widget does not load every zone's data. */
+	private const OPT_META      = 'wpwaf_zone_status_meta';
+	/** A scheduled sync that is spread over several WP-Cron events. */
+	private const OPT_RUN       = 'wpwaf_zone_status_run';
+	private const LOCK          = 'wpwaf_zone_status_lock';
+	private const CRON_HOOK     = 'wpwaf_zone_status_sync';
+	private const CONTINUE_HOOK = 'wpwaf_zone_status_continue';
 
-	public static function init(): void {
-		add_action( self::CRON_HOOK, [ __CLASS__, 'run_sync' ] );
-	}
+	/** Seconds one WP-Cron event spends on a scheduled sync before the next event carries on. */
+	private const TIME_BUDGET = 20;
+
+	// The two WP-Cron hooks are registered in wpwafmanager.php, so this class
+	// only loads when a sync runs or a screen needs it.
 
 	// ── Settings ───────────────────────────────────────────────────────────────
 
@@ -63,19 +71,82 @@ class WPWAF_Zone_Status {
 	public static function clear_cron(): void {
 		$ts = wp_next_scheduled( self::CRON_HOOK );
 		if ( $ts ) wp_unschedule_event( $ts, self::CRON_HOOK );
+		wp_clear_scheduled_hook( self::CONTINUE_HOOK );
+		delete_option( self::OPT_RUN );
 	}
 
 	// ── Sync ──────────────────────────────────────────────────────────────────
 
-	/** WP-Cron entry point: syncs only while auto-sync is on. */
+	/**
+	 * WP-Cron entry point: syncs only while auto-sync is on.
+	 *
+	 * The next run is scheduled first, so a run that is cut off (PHP time limit,
+	 * a slow Cloudflare answer) does not stop auto-sync. One event works for
+	 * TIME_BUDGET seconds; with many zones the rest follows a minute later in
+	 * another event instead of holding one PHP process for minutes.
+	 */
 	public static function run_sync(): void {
-		if ( ! self::get_settings()['enabled'] ) return;
-		self::sync();
+		$settings = self::get_settings();
+		if ( ! $settings['enabled'] ) return;
+		self::reschedule_cron( (int) $settings['sync_interval'] );
+
+		if ( get_transient( self::LOCK ) ) return; // A sync is running.
+		$run = get_option( self::OPT_RUN );
+		if ( is_array( $run ) && time() - (int) ( $run['started'] ?? 0 ) < HOUR_IN_SECONDS ) {
+			return; // An earlier scheduled sync is still being carried on.
+		}
+
+		$active = WPWAF_Accounts::active();
+		if ( ! $active ) return;
+		$zones = self::monitored_zones( self::api_for( $active ), $settings );
+		if ( empty( $zones['success'] ) ) return;
+
+		self::work( [
+			'started' => time(),
+			'account' => (string) ( $active['id'] ?? '' ),
+			'days'    => (int) ( $settings['days_analytics'] ?? 7 ),
+			'queue'   => $zones['zones'],
+			'cache'   => [],
+		] );
+	}
+
+	/** WP-Cron entry point: carries on a scheduled sync that did not finish in one event. */
+	public static function continue_sync(): void {
+		$run = get_option( self::OPT_RUN );
+		if ( ! is_array( $run ) || get_transient( self::LOCK ) ) return;
+		self::work( $run );
+	}
+
+	/** Works through a scheduled sync for TIME_BUDGET seconds, then saves or hands over. */
+	private static function work( array $run ): void {
+		$active = WPWAF_Accounts::active();
+		// Stop when the account was switched or removed, or the run is stale.
+		if ( ! $active || (string) ( $active['id'] ?? '' ) !== (string) ( $run['account'] ?? '' ) || time() - (int) ( $run['started'] ?? 0 ) > HOUR_IN_SECONDS ) {
+			delete_option( self::OPT_RUN );
+			return;
+		}
+
+		set_transient( self::LOCK, 1, 5 * MINUTE_IN_SECONDS );
+		$queue = (array) ( $run['queue'] ?? [] );
+		$cache = (array) ( $run['cache'] ?? [] );
+		self::fetch( self::api_for( $active ), $queue, $cache, (int) ( $run['days'] ?? 7 ), time() + self::TIME_BUDGET );
+
+		if ( $queue ) {
+			$run['queue'] = $queue;
+			$run['cache'] = $cache;
+			update_option( self::OPT_RUN, $run, false );
+			wp_schedule_single_event( time() + MINUTE_IN_SECONDS, self::CONTINUE_HOOK );
+		} else {
+			self::store( $cache );
+			delete_option( self::OPT_RUN );
+		}
+		delete_transient( self::LOCK );
 	}
 
 	/**
 	 * Fetches fresh analytics for the monitored zones and stores them for the
-	 * Zone Status cards. Also used by Sync Now, which works with auto-sync off.
+	 * Zone Status cards. Used by Sync Now, which works with auto-sync off and
+	 * does every zone in one go.
 	 *
 	 * @return array{success:bool,message?:string,zones?:int}
 	 */
@@ -83,34 +154,80 @@ class WPWAF_Zone_Status {
 		$settings = self::get_settings();
 		$active   = WPWAF_Accounts::active();
 		if ( ! $active ) return [ 'success' => false, 'message' => 'No Cloudflare account connected.' ];
+		if ( get_transient( self::LOCK ) ) {
+			return [ 'success' => false, 'message' => 'A sync is already running. Try again in a minute.' ];
+		}
 
-		$api   = new WPWAF_API(
-			$active['auth_method'],
-			$active['api_token']  ?? '',
-			$active['email']      ?? '',
-			$active['api_key']    ?? '',
-		);
-		$zones = $api->list_zones();
+		$api   = self::api_for( $active );
+		$zones = self::monitored_zones( $api, $settings );
 		if ( empty( $zones['success'] ) ) {
 			return [ 'success' => false, 'message' => (string) ( $zones['message'] ?? 'Could not load zones.' ) ];
 		}
 
-		$allowed = $settings['allowed_zones'] ?? [];
-		$cache   = [];
-		foreach ( $zones['zones'] as $zone ) {
-			// Skip if zone not in allowlist (empty = all)
-			if ( ! empty( $allowed ) && ! in_array( $zone['id'], $allowed, true ) ) continue;
-			$cache[ $zone['id'] ] = [
-				'zone'      => $zone,
-				'overview'  => [ 'analytics' => array_diff_key( $api->get_zone_analytics( $zone['id'], (int)( $settings['days_analytics'] ?? 7 ) ), ['success'=>1] ) ],
-				'synced_at' => time(),
-			];
-		}
-		update_option( self::OPT_CACHE, $cache, false );
+		set_transient( self::LOCK, 1, 5 * MINUTE_IN_SECONDS );
+		$queue = $zones['zones'];
+		$cache = [];
+		self::fetch( $api, $queue, $cache, (int) ( $settings['days_analytics'] ?? 7 ), 0 );
+		self::store( $cache );
+		delete_option( self::OPT_RUN ); // This sync replaces a scheduled one that was under way.
+		delete_transient( self::LOCK );
+
 		if ( $settings['enabled'] ) {
-			self::reschedule_cron( $settings['sync_interval'] );
+			self::reschedule_cron( (int) $settings['sync_interval'] );
 		}
 		return [ 'success' => true, 'zones' => count( $cache ) ];
+	}
+
+	private static function api_for( array $account ): WPWAF_API {
+		return new WPWAF_API(
+			$account['auth_method'],
+			$account['api_token']  ?? '',
+			$account['email']      ?? '',
+			$account['api_key']    ?? '',
+		);
+	}
+
+	/** The account's zones that Zone Status follows (all of them when none are picked). */
+	private static function monitored_zones( WPWAF_API $api, array $settings ): array {
+		$zones = $api->list_zones();
+		if ( empty( $zones['success'] ) ) {
+			return [ 'success' => false, 'message' => (string) ( $zones['message'] ?? 'Could not load zones.' ) ];
+		}
+		$allowed = (array) ( $settings['allowed_zones'] ?? [] );
+		$out     = [];
+		foreach ( $zones['zones'] as $zone ) {
+			if ( ! empty( $allowed ) && ! in_array( $zone['id'], $allowed, true ) ) continue;
+			$out[] = $zone;
+		}
+		return [ 'success' => true, 'zones' => $out ];
+	}
+
+	/**
+	 * Moves zones from $queue to $cache with their analytics, ten zones per
+	 * Cloudflare request, until the queue is empty or $deadline (a timestamp,
+	 * 0 for none) has passed.
+	 */
+	private static function fetch( WPWAF_API $api, array &$queue, array &$cache, int $days, int $deadline ): void {
+		while ( $queue ) {
+			$batch     = array_splice( $queue, 0, WPWAF_API::ANALYTICS_BATCH );
+			$analytics = $api->get_zones_analytics( array_column( $batch, 'id' ), $days );
+			foreach ( $batch as $zone ) {
+				$data = $analytics[ strtolower( (string) $zone['id'] ) ] ?? [];
+				$cache[ $zone['id'] ] = [
+					'zone'      => $zone,
+					'overview'  => [ 'analytics' => array_diff_key( $data, [ 'success' => 1 ] ) ],
+					'synced_at' => time(),
+				];
+			}
+			if ( $deadline && time() >= $deadline ) {
+				return;
+			}
+		}
+	}
+
+	private static function store( array $cache ): void {
+		update_option( self::OPT_CACHE, $cache, false );
+		update_option( self::OPT_META, [ 'zones' => count( $cache ), 'synced_at' => time() ], false );
 	}
 
 	/** Bytes as "1.2 GB", "3.4 MB", "5.6 KB" or "78 B". */
@@ -158,6 +275,27 @@ class WPWAF_Zone_Status {
 
 	public static function get_cache(): array {
 		return (array) get_option( self::OPT_CACHE, [] );
+	}
+
+	/**
+	 * Zone count and last sync time without loading every zone's data
+	 * (for the dashboard widget).
+	 *
+	 * @return array{zones:int,synced_at:int}
+	 */
+	public static function get_meta(): array {
+		$meta = get_option( self::OPT_META );
+		if ( ! is_array( $meta ) ) {
+			// Synced by a version before 1.0.30: work it out once and keep it.
+			$cache = self::get_cache();
+			$last  = 0;
+			foreach ( $cache as $z ) {
+				$last = max( $last, (int) ( $z['synced_at'] ?? 0 ) );
+			}
+			$meta = [ 'zones' => count( $cache ), 'synced_at' => $last ];
+			update_option( self::OPT_META, $meta, false );
+		}
+		return [ 'zones' => (int) ( $meta['zones'] ?? 0 ), 'synced_at' => (int) ( $meta['synced_at'] ?? 0 ) ];
 	}
 
 	public static function get_next_sync(): int {

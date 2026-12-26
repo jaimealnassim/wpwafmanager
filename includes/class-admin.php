@@ -298,7 +298,7 @@ class WPWAF_Admin {
 
 	public function render_dashboard_widget(): void {
 		$active = WPWAF_Accounts::active();
-		$cache  = WPWAF_Zone_Status::get_cache();
+		$meta   = WPWAF_Zone_Status::get_meta();
 		$next   = WPWAF_Zone_Status::get_next_sync();
 		?>
 		<div class="wpwaf-dw">
@@ -307,10 +307,9 @@ class WPWAF_Admin {
 				<?php WPWAF_Icons::e_svg( 'alert' ); ?> No account connected. <a href="<?php echo esc_url( admin_url( 'admin.php?page=wpwafmanager' ) ); ?>">Add credentials →</a>
 			</p>
 		<?php else :
-			$zone_count  = count( $cache );
+			$zone_count  = $meta['zones'];
 			$auto_sync   = WPWAF_Settings::get( 'analytics_auto_sync', false );
-			$last_sync   = 0;
-			foreach ( $cache as $z ) $last_sync = max( $last_sync, $z['synced_at'] ?? 0 );
+			$last_sync   = $meta['synced_at'];
 		?>
 			<div class="wpwaf-dw-row">
 				<span class="wpwaf-dw-label">Account</span>

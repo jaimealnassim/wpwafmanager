@@ -350,7 +350,11 @@ class WPWAF_API {
 	 * @return array{success: bool, ruleset: ?array, message: string}
 	 */
 	private function get_waf_ruleset( string $zone_id ): array {
-		$result = $this->request( 'GET', "zones/{$zone_id}/rulesets" );
+		return $this->pick_waf_ruleset( $this->request( 'GET', "zones/{$zone_id}/rulesets" ) );
+	}
+
+	/** The custom rules ruleset from a "list rulesets" answer. Same return as get_waf_ruleset(). */
+	private function pick_waf_ruleset( array $result ): array {
 		if ( empty( $result['success'] ) ) {
 			return [ 'success' => false, 'ruleset' => null, 'message' => $this->first_error( $result ) ];
 		}
@@ -360,6 +364,48 @@ class WPWAF_API {
 			}
 		}
 		return [ 'success' => true, 'ruleset' => null, 'message' => '' ];
+	}
+
+	/**
+	 * list_rules() for many zones. The two requests each zone needs are sent
+	 * for ten zones at a time in parallel (see get_many()), so a check of many
+	 * sites takes a fraction of the time. Returns zone ID => the array
+	 * list_rules() returns.
+	 *
+	 * @param string[] $zone_ids
+	 */
+	public function list_rules_many( array $zone_ids ): array {
+		$out = [];
+		foreach ( array_chunk( array_values( array_unique( array_map( 'strval', $zone_ids ) ) ), 10 ) as $chunk ) {
+			$paths = [];
+			foreach ( $chunk as $zone_id ) {
+				$paths[ $zone_id ] = "zones/{$zone_id}/rulesets";
+			}
+			$details = [];
+			foreach ( $this->get_many( $paths ) as $zone_id => $result ) {
+				$zone_id = (string) $zone_id;
+				$found   = $this->pick_waf_ruleset( (array) $result );
+				if ( ! $found['success'] ) {
+					$out[ $zone_id ] = [ 'success' => false, 'message' => $found['message'] ];
+				} elseif ( ! $found['ruleset'] ) {
+					$out[ $zone_id ] = [ 'success' => true, 'rules' => [], 'ruleset_id' => null ];
+				} else {
+					$details[ $zone_id ] = (string) $found['ruleset']['id'];
+				}
+			}
+			$paths = [];
+			foreach ( $details as $zone_id => $ruleset_id ) {
+				$paths[ $zone_id ] = "zones/{$zone_id}/rulesets/{$ruleset_id}";
+			}
+			foreach ( $this->get_many( $paths ) as $zone_id => $result ) {
+				$zone_id = (string) $zone_id;
+				$result  = (array) $result;
+				$out[ $zone_id ] = empty( $result['success'] )
+					? [ 'success' => false, 'message' => $this->first_error( $result ) ]
+					: [ 'success' => true, 'rules' => $result['result']['rules'] ?? [], 'ruleset_id' => $details[ $zone_id ] ];
+			}
+		}
+		return $out;
 	}
 
 	private function get_ruleset_detail( string $zone_id, string $ruleset_id ): array {
@@ -577,6 +623,11 @@ class WPWAF_API {
 		$decoded = json_decode( $body, associative: true );
 		$groups  = $decoded['data']['viewer']['zones'][0]['httpRequests1dGroups'] ?? [];
 
+		return self::summarise_days( is_array( $groups ) ? $groups : [] );
+	}
+
+	/** Totals and the daily series from httpRequests1dGroups rows. */
+	private static function summarise_days( array $groups ): array {
 		$requests  = 0;
 		$cached    = 0;
 		$bytes     = 0;
@@ -610,6 +661,67 @@ class WPWAF_API {
 			'cache_rate' => $cache_rate,
 			'series'     => $series,
 		];
+	}
+
+	/** Zones per GraphQL query. Cloudflare allows up to 10 in a zone-scoped query. */
+	public const ANALYTICS_BATCH = 10;
+
+	/**
+	 * get_zone_analytics() for up to ANALYTICS_BATCH zones in one GraphQL
+	 * request (zoneTag_in), instead of one request per zone. Returns
+	 * zone ID => the same array get_zone_analytics() returns. If Cloudflare
+	 * does not answer the combined query, each zone is asked on its own.
+	 *
+	 * @param string[] $zone_ids
+	 */
+	public function get_zones_analytics( array $zone_ids, int $days = 7 ): array {
+		$ids = [];
+		foreach ( $zone_ids as $id ) {
+			$id = strtolower( (string) $id );
+			if ( preg_match( '/^[a-f0-9]{32}$/', $id ) ) {
+				$ids[ $id ] = $id;
+			}
+		}
+		$ids = array_values( $ids );
+		$out = [];
+		if ( count( $ids ) < 2 || count( $ids ) > self::ANALYTICS_BATCH ) {
+			foreach ( $ids as $id ) {
+				$out[ $id ] = $this->get_zone_analytics( $id, $days );
+			}
+			return $out;
+		}
+
+		// The IDs are 32 hex characters (checked above), so they go into the query as they are.
+		$query = 'query ZonesAnalytics($since:Date!,$until:Date!){'
+			. 'viewer{zones(filter:{zoneTag_in:["' . implode( '","', $ids ) . '"]}){'
+			. 'zoneTag '
+			. 'httpRequests1dGroups(limit:31,filter:{date_geq:$since,date_leq:$until},orderBy:[date_ASC]){'
+			. 'dimensions{date} sum{requests cachedRequests bytes cachedBytes threats pageViews}'
+			. '}}}}';
+		$res   = $this->graphql( $query, [
+			'since' => gmdate( 'Y-m-d', strtotime( "-{$days} days" ) ),
+			'until' => gmdate( 'Y-m-d' ),
+		] );
+		$zones = $res['data']['viewer']['zones'] ?? null;
+		if ( empty( $res['success'] ) || ! is_array( $zones ) ) {
+			foreach ( $ids as $id ) {
+				$out[ $id ] = $this->get_zone_analytics( $id, $days );
+			}
+			return $out;
+		}
+
+		$by_zone = [];
+		foreach ( $zones as $z ) {
+			$tag = strtolower( (string) ( $z['zoneTag'] ?? '' ) );
+			if ( $tag !== '' ) {
+				$by_zone[ $tag ] = is_array( $z['httpRequests1dGroups'] ?? null ) ? $z['httpRequests1dGroups'] : [];
+			}
+		}
+		foreach ( $ids as $id ) {
+			// A zone that is not in the answer had no requests in the period.
+			$out[ $id ] = self::summarise_days( $by_zone[ $id ] ?? [] );
+		}
+		return $out;
 	}
 
 	// ── Zone Overview (analytics only - settings removed) ─────────────────────

@@ -69,6 +69,11 @@ function wpwaf_uninstall_site(): void {
 		'wpwaf_rule_check_last',
 		'wpwaf_rule_check_run',
 		'wpwaf_zone_flares',
+		// Zone Status: its summary and a scheduled sync in progress.
+		'wpwaf_zone_status_meta',
+		'wpwaf_zone_status_run',
+		// The plugin version the one-time setup last ran for.
+		'wpwaf_db_version',
 		'wpwaf_allowed_user_ids',
 		// One-time newsletter invitation (answered or not).
 		'wpwaf_newsletter_prompt',
@@ -101,6 +106,7 @@ function wpwaf_uninstall_site(): void {
 		'wpwaf_update_check',
 		'wpwaf_update_dismissed',
 		'wpwaf_reports_lock',
+		'wpwaf_zone_status_lock',
 		// Update information cached by the SureCart licensing SDK.
 		'surecart_' . md5( 'wpwafmanager' ) . '_version_info',
 	];
@@ -115,7 +121,9 @@ function wpwaf_uninstall_site(): void {
 	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( 'wpwaf_backup_' ) . '%' ) );
 
 	wp_clear_scheduled_hook( 'wpwaf_reports_cron' );
+	wp_clear_scheduled_hook( 'wpwaf_reports_continue' );
 	wp_clear_scheduled_hook( 'wpwaf_zone_status_sync' );
+	wp_clear_scheduled_hook( 'wpwaf_zone_status_continue' );
 	wp_clear_scheduled_hook( 'wpwaf_rule_check_daily' );
 	wp_clear_scheduled_hook( 'wpwaf_rule_check_continue' );
 }
